@@ -71,6 +71,12 @@ export const FLOW_COPY = {
   statusGenerating: "Generating",
   statusReady: "Ready",
   statusFailed: "Failed",
+
+  // Flows page (/flows, owner request 2026-11-27)
+  flowsPageTitle: "Flows",
+  flowsPageDescription: "Every flow you have generated, newest first.",
+  goToDashboard: "Go to dashboard",
+  flowsLimitNote: "Showing your 20 most recent flows.",
 } as const;
 
 /** "1.74.3" → "1.74"; null when the version is missing or not numeric. */

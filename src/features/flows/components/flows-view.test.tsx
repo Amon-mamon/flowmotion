@@ -1,0 +1,100 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { FlowsView } from "@/features/flows/components/flows-view";
+import { flowId, flowSummaries } from "@/features/flows/fixtures";
+import type { FlowSummary } from "@/features/flows/schemas";
+import { formatDate } from "@/hooks/use-format-date";
+import { fail, mockFetch, ok, renderWithQuery } from "@/features/test-utils/render";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const isFlows = (u: string) => u === "/api/flows";
+const row = (id: string) => document.querySelector(`[data-flow="${id}"]`) as HTMLElement;
+const flowLinks = () => Array.from(document.querySelectorAll("[data-flow]"));
+const many = (n: number): FlowSummary[] =>
+  Array.from({ length: n }, (_, i) => ({ ...flowSummaries[1]!, id: flowId(200 + i) }));
+
+describe("FlowsView (design.md Flows page, D-61)", () => {
+  it("shows the exact heading and subheading", () => {
+    mockFetch([{ match: isFlows, respond: () => new Promise(() => {}) }]);
+    renderWithQuery(<FlowsView />);
+    expect(screen.getByRole("heading", { level: 1, name: "Flows" })).toBeInTheDocument();
+    expect(screen.getByText("Every flow you have generated, newest first.")).toBeInTheDocument();
+  });
+
+  it("shows row skeletons while loading", () => {
+    mockFetch([{ match: isFlows, respond: () => new Promise(() => {}) }]);
+    renderWithQuery(<FlowsView />);
+    expect(screen.getByRole("status", { name: "Loading flows" })).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("renders one row per flow with name, mono repo, status, date, and href", async () => {
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: flowSummaries }) }]);
+    renderWithQuery(<FlowsView />);
+    await waitFor(() => expect(flowLinks()).toHaveLength(flowSummaries.length));
+    const labels: Record<FlowSummary["status"], string> = { generating: "Generating", ready: "Ready", failed: "Failed" };
+    for (const flow of flowSummaries) {
+      const link = row(flow.id);
+      expect(link).toHaveAttribute("href", `/flows/${encodeURIComponent(flow.id)}`);
+      const r = within(link);
+      expect(r.getByText(flow.name)).toBeInTheDocument();
+      expect(r.getByText(flow.repoFullName)).toHaveClass("font-mono");
+      expect(r.getByText(labels[flow.status])).toBeInTheDocument();
+      expect(link.querySelector(`[data-status="${flow.status}"] svg`)).not.toBeNull();
+      expect(r.getByText(formatDate(flow.createdAt))).toBeInTheDocument();
+    }
+    expect(screen.queryByText("Showing your 20 most recent flows.")).toBeNull();
+  });
+
+  it("an error envelope shows Could not load flows and Try again refetches", async () => {
+    let calls = 0;
+    const fetchMock = mockFetch([
+      {
+        match: isFlows,
+        respond: () => (calls++ === 0 ? fail("INTERNAL", "boom", 500) : ok({ flows: flowSummaries })),
+      },
+    ]);
+    renderWithQuery(<FlowsView />);
+    expect(await screen.findByText("Could not load flows")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(flowLinks()).toHaveLength(flowSummaries.length));
+    expect(fetchMock.mock.calls.filter(([u]) => u === "/api/flows")).toHaveLength(2);
+  });
+
+  it("an empty list shows No flows yet with a Go to dashboard link", async () => {
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: [] }) }]);
+    renderWithQuery(<FlowsView />);
+    expect(await screen.findByText("No flows yet")).toBeInTheDocument();
+    expect(screen.getByText("Generated flows will appear here once a project has been analyzed.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to dashboard" })).toHaveAttribute("href", "/dashboard");
+  });
+
+  it("shows the 20-row note when exactly 20 flows are returned", async () => {
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: many(20) }) }]);
+    renderWithQuery(<FlowsView />);
+    expect(await screen.findByText("Showing your 20 most recent flows.")).toHaveClass("text-muted-foreground");
+    expect(flowLinks()).toHaveLength(20);
+  });
+
+  it("does not show the note for 19 flows", async () => {
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: many(19) }) }]);
+    renderWithQuery(<FlowsView />);
+    await waitFor(() => expect(flowLinks()).toHaveLength(19));
+    expect(screen.queryByText("Showing your 20 most recent flows.")).toBeNull();
+  });
+
+  it("keeps server text literal (no HTML)", async () => {
+    const evil: FlowSummary = {
+      ...flowSummaries[1]!,
+      id: flowId(99),
+      name: "<img src=x onerror=alert(1)>",
+      repoFullName: "<b>acme</b>/web",
+    };
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: [evil] }) }]);
+    renderWithQuery(<FlowsView />);
+    expect(await screen.findByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
+    expect(screen.getByText("<b>acme</b>/web")).toBeInTheDocument();
+    expect(row(evil.id).querySelector("img, b")).toBeNull();
+  });
+});

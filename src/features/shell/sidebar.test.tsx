@@ -23,12 +23,12 @@ function renderSidebar() {
 }
 
 describe("Sidebar (Phase 2e-ui item 2)", () => {
-  it("lists Dashboard, Integrations, Settings in that order", () => {
+  it("lists Dashboard, Flows, Integrations, Settings in that order", () => {
     const nav = renderSidebar();
     const names = within(nav)
       .getAllByRole("link")
       .map((link) => link.textContent);
-    expect(names).toEqual(["Dashboard", "Integrations", "Settings"]);
+    expect(names).toEqual(["Dashboard", "Flows", "Integrations", "Settings"]);
   });
 
   it("Integrations links to /integrations and is active on that path", () => {
@@ -49,5 +49,25 @@ describe("Sidebar (Phase 2e-ui item 2)", () => {
     pathname = "/integrationsx";
     const nav = renderSidebar();
     expect(within(nav).getByRole("link", { name: "Integrations" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("Flows links to /flows and is active on /flows", () => {
+    pathname = "/flows";
+    const nav = renderSidebar();
+    const link = within(nav).getByRole("link", { name: "Flows" });
+    expect(link).toHaveAttribute("href", "/flows");
+    expect(link).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Dashboard" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("Flows is active on a flow page", () => {
+    pathname = "/flows/x";
+    const nav = renderSidebar();
+    expect(within(nav).getByRole("link", { name: "Flows" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("Flows is not active elsewhere", () => {
+    const nav = renderSidebar();
+    expect(within(nav).getByRole("link", { name: "Flows" })).not.toHaveAttribute("aria-current");
   });
 });
