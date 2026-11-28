@@ -52,34 +52,52 @@ export async function enforceDailyCap(
   }
 }
 
+/** Lets the caller take back the units of a request that failed after the cap passed. */
+export interface DailyCapGrant {
+  refund(): Promise<void>;
+}
+
 /**
  * Generate cap (D-67, S3b-5 / R3b-1): consumes `count` units, and a request
- * that fails here never keeps any. Every unit this call added to the counter
- * is given back when a unit is over the cap (DAILY_CAP_REACHED) or a hit
- * fails (INTERNAL; the failed hit itself is unknown, so it is not refunded).
- * The route calls this only after its rows are inserted, so a lost insert
- * race or a failed insert never reaches the cap at all. Refunds go through
- * `refundViaDatabase` (compare-and-swap, no new SQL function); a failed refund
- * is logged and the original error still returned (residual: those units stay
- * used until the UTC day ends; the cap is never exceeded either way).
+ * that fails never keeps any. On refusal (DAILY_CAP_REACHED) or a failed hit
+ * (INTERNAL; the failed hit itself is unknown, so it is not counted) it first
+ * runs `onRefused` (the route deletes this request's flows there) and gives
+ * back every unit it added only when that cleanup succeeded: if the rows
+ * could not be removed, the units stay used so the rows can never count as
+ * free. On success it returns a grant whose `refund()` gives back all
+ * `count` units (used when the job insert fails afterwards). Refunds go
+ * through `refundViaDatabase` (compare-and-swap, no new SQL function); a
+ * failed refund is logged and never changes the response (residual: those
+ * units stay used until the UTC day ends; the cap is never exceeded).
  */
 export async function consumeDailyCapAllOrNothing(
   userId: string,
   kind: DailyCapKind,
   count: number,
-  options: { hit?: RateLimitHit; refund?: RateLimitRefund; now?: number } = {},
-): Promise<void> {
+  options: {
+    hit?: RateLimitHit;
+    refund?: RateLimitRefund;
+    now?: number;
+    /** Cleanup before any refund; resolves false when it failed (then nothing is refunded). */
+    onRefused?: () => Promise<boolean>;
+  } = {},
+): Promise<DailyCapGrant> {
   const key = dailyCapKey(kind, userId, options.now ?? Date.now());
   const hit = options.hit ?? hitViaDatabase;
   const refund = options.refund ?? refundViaDatabase;
-  let added = 0;
-  const giveBack = async () => {
-    if (added === 0) return;
+  const giveBack = async (units: number) => {
+    if (units === 0) return;
     try {
-      await refund(key, added);
+      await refund(key, units);
     } catch (error) {
       logServerError("daily-cap.refund", error);
     }
+  };
+  let added = 0;
+  const refuse = async (error: ApiError): Promise<never> => {
+    const cleaned = options.onRefused === undefined ? true : await options.onRefused();
+    if (cleaned) await giveBack(added);
+    throw error;
   };
   for (let i = 0; i < count; i += 1) {
     let allowed: boolean;
@@ -87,14 +105,11 @@ export async function consumeDailyCapAllOrNothing(
       allowed = await hit(key, DAILY_CAPS[kind]);
     } catch (error) {
       logServerError("daily-cap", error);
-      await giveBack();
-      throw new ApiError("INTERNAL");
+      return refuse(new ApiError("INTERNAL"));
     }
     // `rate_limit_hit` increments even when it answers "over the cap".
     added += 1;
-    if (!allowed) {
-      await giveBack();
-      throw new ApiError("DAILY_CAP_REACHED", dailyCapMessage(kind));
-    }
+    if (!allowed) return refuse(new ApiError("DAILY_CAP_REACHED", dailyCapMessage(kind)));
   }
+  return { refund: () => giveBack(count) };
 }

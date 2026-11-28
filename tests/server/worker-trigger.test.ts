@@ -234,6 +234,37 @@ describe("daily caps", () => {
     expect(failingRefund).toHaveBeenCalledOnce();
   });
 
+  it("D-67: cleanup runs before any refund; a failed cleanup keeps the units and the cap error", async () => {
+    const order: string[] = [];
+    const refund = vi.fn(async () => {
+      order.push("refund");
+    });
+    await expect(
+      consumeDailyCapAllOrNothing("u1", "generate", 1, {
+        hit: async () => false,
+        refund,
+        onRefused: async () => {
+          order.push("cleanup");
+          return true;
+        },
+      }),
+    ).rejects.toMatchObject({ code: "DAILY_CAP_REACHED" });
+    expect(order).toEqual(["cleanup", "refund"]);
+
+    const noRefund = vi.fn(async () => undefined);
+    await expect(
+      consumeDailyCapAllOrNothing("u1", "generate", 1, { hit: async () => false, refund: noRefund, onRefused: async () => false }),
+    ).rejects.toMatchObject({ code: "DAILY_CAP_REACHED" });
+    expect(noRefund).not.toHaveBeenCalled();
+  });
+
+  it("D-67: the grant gives back all units when a later step fails", async () => {
+    const refund = vi.fn(async () => undefined);
+    const grant = await consumeDailyCapAllOrNothing("u1", "generate", 3, { hit: async () => true, refund });
+    await grant.refund();
+    expect(refund).toHaveBeenCalledWith(expect.stringMatching(/^daily:generate:u1:/), 3);
+  });
+
   it("D-67: success refunds nothing", async () => {
     const refund = vi.fn(async () => undefined);
     await consumeDailyCapAllOrNothing("u1", "generate", 2, { hit: async () => true, refund });

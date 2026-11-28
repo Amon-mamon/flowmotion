@@ -43,7 +43,14 @@ function builder(table: string) {
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: (table: string) => builder(table) }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-import { createFlowsWithJobs, deleteFlowsWithJobs } from "@/server/flows/data";
+import { deleteRequestFlows, insertGenerateJobs, insertGeneratingFlows } from "@/server/flows/data";
+
+/** The old two-step helper, composed from the split functions the route uses. */
+async function createFlowsWithJobs(input: { userId: string; recommendations: readonly { id: string; title: string }[] }) {
+  const ids = await insertGeneratingFlows(input);
+  await insertGenerateJobs(input.userId, ids);
+  return ids;
+}
 
 const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const RECS = [
@@ -95,12 +102,16 @@ describe("createFlowsWithJobs", () => {
   });
 });
 
-describe("deleteFlowsWithJobs (D-67 cap refusal cleanup)", () => {
-  it("deletes this user's generate jobs for the ids, then the flows, scoped by user", async () => {
+describe("insertGeneratingFlows / deleteRequestFlows (D-67)", () => {
+  it("inserts flows only: no job row until the route's cap check passed", async () => {
+    await insertGeneratingFlows({ userId: USER, recommendations: RECS });
+    expect(calls.log.map((entry) => [entry.table, entry.op])).toEqual([["flows", "insert"]]);
+  });
+
+  it("deleteRequestFlows deletes this user's flows by id", async () => {
     const ids = ["f1000000-0000-4000-8000-000000000001"];
-    await deleteFlowsWithJobs(USER, ids);
+    await deleteRequestFlows(USER, ids);
     expect(calls.log.map((entry) => [entry.table, entry.op, entry.filters])).toEqual([
-      ["jobs", "delete", [["user_id", USER], ["kind", "generate"], ["ref_id", ids]]],
       ["flows", "delete", [["user_id", USER], ["id", ids]]],
     ]);
   });

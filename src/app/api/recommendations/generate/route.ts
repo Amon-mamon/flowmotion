@@ -6,14 +6,16 @@ import {
   FLOW_EXISTS_MESSAGE,
   ONE_ANALYSIS_MESSAGE,
   RECONNECT_TO_GENERATE,
-  createFlowsWithJobs,
-  deleteFlowsWithJobs,
+  deleteRequestFlows,
+  insertGenerateJobs,
+  insertGeneratingFlows,
   getAnalysisRefForUser,
   getRecommendationsForUser,
   hasActiveFlow,
 } from "@/server/flows/data";
 import { refreshRequired, requireRepoAccess } from "@/server/github/repo-access";
 import { ApiError, ok, parseJsonBody, withApi } from "@/server/http";
+import { logServerError } from "@/server/log";
 import { expireStaleJobs, scheduleWorkerTrigger } from "@/server/jobs/trigger";
 import { getProjectForUser } from "@/server/projects";
 import { RATE_LIMITS, enforceUserLimit } from "@/server/rate-limit";
@@ -25,16 +27,18 @@ import { generateBodySchema } from "@/schemas/flow";
  * Origin → 10/min (route `generate`) → body → every recommendation is the
  * user's (NOT_FOUND) and from one analysis → installation present →
  * repository access + S2-1 name match (GITHUB_REFRESH_REQUIRED) → no
- * generating/ready flow → stale analysis unless allowStale → insert flows +
- * jobs → daily cap (counted per recommendation) → trigger the worker → audit
- * `flow.generate` per flow.
+ * generating/ready flow → stale analysis unless allowStale → insert flows →
+ * daily cap (counted per recommendation) → insert jobs → trigger the worker →
+ * audit `flow.generate` per flow.
  *
- * D-67 (S3b-5, R3b-1): a failed request never consumes cap units. The cap is
- * consumed only after the insert succeeded, so a lost insert race or a failed
- * insert never touches it; a cap refusal (or cap error) deletes this
- * request's flows and jobs, and `consumeDailyCapAllOrNothing` gives back every
- * unit it added. The 30/day cap is never exceeded. The worker is triggered
- * only after the cap passed.
+ * D-67 (S3b-5, R3b-1): a failed request never consumes cap units, and the
+ * cap is enforced before any job is queued (contract section 6). A lost
+ * insert race or a failed flow insert never reaches the cap. A cap refusal
+ * (or cap error) deletes this request's flows and gives back its units; if
+ * that cleanup fails it is logged, the cap error is still returned, and the
+ * units are kept (no queued job exists either way). A failed job insert
+ * removes the rows and gives back every unit. The 30/day cap is never
+ * exceeded.
  */
 export const POST = withApi("recommendations.generate", async (request) => {
   const user = await requireUser();
@@ -73,7 +77,7 @@ export const POST = withApi("recommendations.generate", async (request) => {
   }
 
   const byId = new Map(recs.map((rec) => [rec.id, rec]));
-  const flowIds = await createFlowsWithJobs({
+  const flowIds = await insertGeneratingFlows({
     userId: user.id,
     recommendations: ids.map((id) => {
       const rec = byId.get(id);
@@ -81,10 +85,21 @@ export const POST = withApi("recommendations.generate", async (request) => {
       return { id: rec.id, title: rec.title };
     }),
   });
+  const grant = await consumeDailyCapAllOrNothing(user.id, "generate", ids.length, {
+    onRefused: async () => {
+      try {
+        await deleteRequestFlows(user.id, flowIds);
+        return true;
+      } catch (error) {
+        logServerError("recommendations.generate.cleanup", error);
+        return false;
+      }
+    },
+  });
   try {
-    await consumeDailyCapAllOrNothing(user.id, "generate", ids.length);
+    await insertGenerateJobs(user.id, flowIds);
   } catch (error) {
-    await deleteFlowsWithJobs(user.id, flowIds);
+    await grant.refund();
     throw error;
   }
   scheduleWorkerTrigger({ userId: user.id });

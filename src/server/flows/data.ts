@@ -248,12 +248,13 @@ export async function hasActiveFlow(userId: string, recommendationIds: readonly 
 
 /**
  * Inserts one `generating` flow per recommendation (name = its title) in one
- * statement, then one `generate` job each (step `context`, ref_id = flow id).
- * A racing insert that hits `flows_active_recommendation_key` inserts nothing
- * (one statement) and becomes the "already exists" error; a failed job insert
- * deletes the rows this request inserted. Returns flow ids in input order.
+ * statement. A racing insert that hits `flows_active_recommendation_key`
+ * inserts nothing (one statement) and becomes the "already exists" error.
+ * No job is created here: the route inserts jobs only after the daily cap
+ * passed (D-67), so a refused request never leaves a queued job. Returns
+ * flow ids in input order.
  */
-export async function createFlowsWithJobs(input: {
+export async function insertGeneratingFlows(input: {
   userId: string;
   recommendations: readonly { id: string; title: string }[];
 }): Promise<string[]> {
@@ -275,9 +276,19 @@ export async function createFlowsWithJobs(input: {
     }
     failed("flows insert", inserted.error);
   }
+  return flowIds;
+}
+
+/**
+ * One `generate` job per flow (step `context`, ref_id = flow id), in one
+ * statement. A failed insert deletes this request's jobs and flows, then
+ * throws.
+ */
+export async function insertGenerateJobs(userId: string, flowIds: readonly string[]): Promise<void> {
+  const supabase = createAdminClient();
   const jobs = await supabase.from("jobs").insert(
     flowIds.map((flowId) => ({
-      user_id: input.userId,
+      user_id: userId,
       kind: "generate",
       ref_id: flowId,
       status: "queued",
@@ -285,27 +296,14 @@ export async function createFlowsWithJobs(input: {
     })),
   );
   if (jobs.error !== null) {
-    await supabase.from("jobs").delete().eq("kind", "generate").in("ref_id", flowIds);
-    await deleteFlows(input.userId, flowIds);
+    await supabase.from("jobs").delete().eq("kind", "generate").in("ref_id", [...flowIds]);
+    await deleteFlows(userId, flowIds);
     failed("jobs insert", jobs.error);
   }
-  return flowIds;
 }
 
-/**
- * Removes the flows and generate jobs this request inserted (used when the
- * daily cap refuses the request after the insert, D-67). Jobs first, so a
- * worker never meets a job without its flow for long.
- */
-export async function deleteFlowsWithJobs(userId: string, flowIds: readonly string[]): Promise<void> {
-  const supabase = createAdminClient();
-  const jobs = await supabase
-    .from("jobs")
-    .delete()
-    .eq("user_id", userId)
-    .eq("kind", "generate")
-    .in("ref_id", [...flowIds]);
-  if (jobs.error !== null) failed("jobs delete", jobs.error);
+/** Removes this request's flows (cap refusal cleanup, D-67; no job exists yet). */
+export async function deleteRequestFlows(userId: string, flowIds: readonly string[]): Promise<void> {
   await deleteFlows(userId, flowIds);
 }
 

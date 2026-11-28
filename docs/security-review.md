@@ -607,3 +607,45 @@ Scope: `git diff fb1f2bd..4a1dc00 -- src tests supabase` (commit 7a0104a generat
 
 ### Result
 High 0, medium 0, low 5. Phase 3b is not blocked by security (`security.md` section 8: no open high or medium). The low items are for the owners to schedule. S3b-1 should be fixed before Phase 4 inserts `simulate` between `validate` and `persist`.
+
+## Phase 3b security re-check (2026-11-28, security-reviewer)
+
+Scope: `git diff 4b7d26a..9022541 -- src tests` (fix round for S3b-1..S3b-5, D-62..D-70). Read-only; no `.env*` file opened. Tests run: `npx vitest run tests/lib/generation tests/lib/jobs tests/lib/analysis tests/server/flow-routes.test.ts tests/server/flows-data.test.ts tests/server/rate-limit.test.ts tests/server/worker-trigger.test.ts` (20 files, 436 passed). `npm audit`: 0 vulnerabilities.
+
+### Status of earlier findings
+- **S3b-1 · fixed.** `src/lib/jobs/generate.ts:369-395` (`persistedOutputHolds`) recompiles `compileFlow(state.spec)`, Zod-parses the workflow and checklist, requires key-order-insensitive equality with `state.n8nJson` and `state.checklist` (`canonicalJson`, :354), re-runs `validateWorkflow` and `assertExportSafe`. `stepPersist` (:408) ends `INTERNAL` before any write on a false result; a `CompileError` / `ExportNotSafeError` returns false, any other throw goes to the worker's error path (no write). Fails closed. The only new log line, `flow.persist_mismatch`, has `{ jobId, flowId }`. Tests (`tests/lib/jobs/generate-review-fixes.test.ts:51-126`) tamper with n8nJson (rename, extra node), the checklist and the spec, assert the state still passes `generateStateSchema` (so only the re-check can catch it), and expect `failed` / `INTERNAL`, nothing written, no model call.
+- **S3b-2 · fixed.** `generate-review-fixes.test.ts:171-201`: one case each for a mismatched recommendation, analysis, project and job `user_id`. Each expects flow `failed` / `INTERNAL`, `github.calls` empty (so no token mint and no tree or blob read), 0 model calls, no usage row, and the other user's rows unchanged.
+- **S3b-3 · fixed.** `feedbackEntrySchema` (`src/lib/jobs/types.ts:131-139`) is `{ rule: enum, node?: int 1..40 }` (strict), so `jobs.state` cannot hold a node key. `feedbackAt` (`src/lib/generation/parse.ts`) maps Zod paths, check errors and validator errors (by label → index) to positions, and drops anything out of range. `previousErrorsBlock` writes only the rule id, a fixed hint, and `String(entry.node)`. Job state and the prompt carry no model-chosen text. Note: the `flow.validation_failed` log line still maps positions back to `nodeKeys` (`generate.ts:341-349`). `contract.md` section 4 allows this ("rule ids and node keys only") and it is unchanged from the reviewed version, so it is not a new finding.
+- **S3b-4 · fixed.**
+  - `newRepoFileTag()` (`src/lib/analysis/prompt.ts`) uses 16 bytes from `crypto.getRandomValues` (CSPRNG, Node and Deno), 128 bits, as hex.
+  - `buildAnalysisPrompt` and `buildGenerationPrompt` default to a fresh tag for each call. Neither caller (`analyze.ts:377`, `generate.ts:236`) passes one in, so every model call (retries included) gets a new tag.
+  - `analysisSystemPrompt` / `generationSystemPrompt` name the tag and state that only `</tag>` ends a file.
+  - `assertRepoFileTag` rejects malformed tags. Escaping stays in place and now also covers whitespace and zero-width characters around `<` and `/` (`TAG_GAP`).
+  - The tag is not stored in `jobs.state`, not logged, and not returned by any API. `REPO_FILE_TAG_SIZING` (all zeros) is used only for size estimates (`analyze.ts:276`) and never sent.
+  - Tests: `tests/lib/analysis/prompt-model.test.ts:59-95`, `tests/lib/generation/prompt-parse.test.ts:94-127`.
+- **S3b-5 · fixed, one low residual (S3bR-1).**
+  - `consumeDailyCapAllOrNothing` (`src/server/daily-cap.ts:66-100`) counts every unit it incremented (`rate_limit_hit` increments even when it refuses) and gives back exactly that many on refusal or on a hit error.
+  - `refundViaDatabase` (`src/server/rate-limit.ts`) is a compare-and-swap on `count`, never goes below 0, and on a lost race throws (it does not over-refund). The key is fixed for the whole request, so a refund cannot land on the next day's counter.
+  - The cap cannot be exceeded under concurrency, for two reasons. A unit is allowed only when the shared counter, which includes every in-flight unit, is ≤ 30 after the increment. Each request takes back only its own increments, so committed units ≤ 30 holds.
+  - The insert-race and failed-insert paths never reach the cap. The worker is triggered only after the cap passes (`route.ts:85-90`).
+  - Failure paths return fixed codes (`DAILY_CAP_REACHED` with the reset message, `INTERNAL`). The refund error message carries only a Postgres code.
+
+### New findings
+
+- **S3bR-1 · low** — `src/app/api/recommendations/generate/route.ts:76-90`, `src/server/flows/data.ts:276-288,300-310`, `src/server/daily-cap.ts:90,96`. Owner: backend.
+  - **Risk:** the generate jobs are inserted `queued` and can be claimed at once, before the cap is checked. Two gaps follow.
+  - **(a) Window.** If a drain loop for this user is already running (local runner, an Edge worker chain, or a pg_cron tick), it can claim a cap-refused request's job between the insert and `deleteFlowsWithJobs`. It then runs the `context` step: it mints the installation token and reads up to 12 files for a flow that is about to be deleted.
+    - The job row is deleted right after, so the next job write fails as lost lock and `ai` is not reached in practice.
+    - The cost is extra GitHub reads only: no model call and no stored text.
+  - **(b) Delete failure.** `consumeDailyCapAllOrNothing` refunds before it throws. If `deleteFlowsWithJobs` then fails (a database error), the route returns `INTERNAL`, but the queued jobs stay. The next pg_cron tick or poll kick runs them.
+    - Those flows are generated with their cap units already given back, so the 30/day cap is exceeded by that request.
+    - An attacker cannot trigger this on purpose (it needs a database error at that moment), but it breaks D-67's "never exceeded" promise.
+  - **Fix:** insert the flows, then consume the cap, then insert the jobs (jobs exist only after the cap passed; a refusal deletes only flows, which no worker can claim). Or insert jobs with `run_after` far in the future and set it to `now()` only after the cap succeeds. In either case, refund only after the delete succeeded, or mark the rows `failed` when the delete fails. Add a route test where `deleteFlowsWithJobs` throws, expecting no claimable job to remain or no refund.
+
+### Notes (no finding)
+- Doc drift for the architect: `contract.md` section 4 says a persist mismatch is "logged as `flow.validation_failed`, rule ids only". The code logs `flow.persist_mismatch` with `{ jobId, flowId }`, which is safe. Align the wording.
+- R3b-7 (`worker.ts:255`): a job at `persist` with a `ready` flow is ended `done` with no data access. No exposure.
+- New Flows page UI (`src/features/flows/components/flow-list.tsx`, `flows-view.tsx`): grep shows no `dangerouslySetInnerHTML`. Links use only `encodeURIComponent(flow.id)` or fixed paths. No new API routes.
+
+### Result
+High 0, medium 0, low 1 (S3bR-1). S3b-1..S3b-5 are closed. Phase 3b is not blocked by security (`security.md` section 8).

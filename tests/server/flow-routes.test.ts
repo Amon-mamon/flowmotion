@@ -49,11 +49,14 @@ const state = vi.hoisted(() => ({
 
 const m = vi.hoisted(() => ({
   getUser: vi.fn(),
-  createFlowsWithJobs: vi.fn(),
+  insertGeneratingFlows: vi.fn(),
+  insertGenerateJobs: vi.fn<(userId: string, flowIds: readonly string[]) => Promise<void>>(async () => {
+    state.order.push("insertJobs");
+  }),
   setProjectRepoId: vi.fn(async () => undefined),
   dailyHit: vi.fn(async () => true),
   dailyRefund: vi.fn<(key: string, units: number) => Promise<void>>(async () => undefined),
-  deleteFlowsWithJobs: vi.fn<(userId: string, flowIds: readonly string[]) => Promise<void>>(async () => undefined),
+  deleteRequestFlows: vi.fn<(userId: string, flowIds: readonly string[]) => Promise<void>>(async () => undefined),
   enforceUserLimit: vi.fn(async () => undefined),
   scheduleWorkerTrigger: vi.fn(),
   pollKick: vi.fn(async (): Promise<"none" | "kicked" | "expired"> => "none"),
@@ -95,8 +98,9 @@ vi.mock("@/server/analyses", async (importOriginal) => ({
 }));
 vi.mock("@/server/flows/data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/flows/data")>()),
-  createFlowsWithJobs: m.createFlowsWithJobs,
-  deleteFlowsWithJobs: m.deleteFlowsWithJobs,
+  insertGeneratingFlows: m.insertGeneratingFlows,
+  insertGenerateJobs: m.insertGenerateJobs,
+  deleteRequestFlows: m.deleteRequestFlows,
 }));
 vi.mock("@/lib/validator", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/validator")>();
@@ -251,7 +255,10 @@ beforeEach(() => {
   state.forceValidatorOk = false;
   seed();
   m.getUser.mockResolvedValue({ data: { user: { id: USER_A, email: "a@example.com" } }, error: null });
-  m.createFlowsWithJobs.mockImplementation(async (input: { recommendations: { id: string }[] }) => {
+  m.insertGenerateJobs.mockImplementation(async () => {
+    state.order.push("insertJobs");
+  });
+  m.insertGeneratingFlows.mockImplementation(async (input: { recommendations: { id: string }[] }) => {
     state.order.push("insert");
     return input.recommendations.map((_, i) => (i === 0 ? NEW_FLOW_1 : NEW_FLOW_2));
   });
@@ -267,7 +274,7 @@ describe("POST /api/recommendations/generate", () => {
     expect(response.status).toBe(202);
     const body = await json(response);
     expect(generateResponseSchema.parse(body.data)).toEqual({ flowIds: [NEW_FLOW_1, NEW_FLOW_2] });
-    expect(m.createFlowsWithJobs).toHaveBeenCalledWith({
+    expect(m.insertGeneratingFlows).toHaveBeenCalledWith({
       userId: USER_A,
       recommendations: [
         { id: REC_2, title: "Second" },
@@ -284,7 +291,7 @@ describe("POST /api/recommendations/generate", () => {
     expect(m.dailyHit).toHaveBeenCalledTimes(2);
   });
 
-  it("check order: recommendations → analysis → project → repo access → expire → active flows → insert → daily cap (D-67)", async () => {
+  it("check order: recommendations → analysis → project → repo access → expire → active flows → insert flows → daily cap → insert jobs (D-67)", async () => {
     await generate(post({ recommendationIds: [REC_1] }), ctx(""));
     const relevant = state.order.filter((step) =>
       [
@@ -297,6 +304,7 @@ describe("POST /api/recommendations/generate", () => {
         "select:flows",
         "dailyCap",
         "insert",
+        "insertJobs",
       ].includes(step),
     );
     expect(relevant).toEqual([
@@ -309,6 +317,7 @@ describe("POST /api/recommendations/generate", () => {
       "select:flows",
       "insert",
       "dailyCap",
+      "insertJobs",
     ]);
   });
 
@@ -339,7 +348,7 @@ describe("POST /api/recommendations/generate", () => {
     expect(response.status).toBe(404);
     expect(state.order).not.toContain("select:github_installations");
     expect(m.dailyHit).not.toHaveBeenCalled();
-    expect(m.createFlowsWithJobs).not.toHaveBeenCalled();
+    expect(m.insertGeneratingFlows).not.toHaveBeenCalled();
   });
 
   it("recommendations from two analyses → VALIDATION_ERROR", async () => {
@@ -398,8 +407,10 @@ describe("POST /api/recommendations/generate", () => {
       ok: false,
       error: { code: "DAILY_CAP_REACHED", message: "Daily limit of 30 generations reached. It resets at 00:00 UTC." },
     });
-    expect(m.deleteFlowsWithJobs).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1]);
+    expect(m.deleteRequestFlows).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1]);
     expect(m.dailyRefund).toHaveBeenCalledWith(expect.stringMatching(/^daily:generate:/), 1);
+    // The cap is enforced before any job is queued: no worker can claim this request.
+    expect(m.insertGenerateJobs).not.toHaveBeenCalled();
     expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
     expect(m.audit).not.toHaveBeenCalled();
   });
@@ -413,8 +424,9 @@ describe("POST /api/recommendations/generate", () => {
     const response = await generate(post({ recommendationIds: [REC_2, REC_1] }), ctx(""));
     expect(response.status).toBe(429);
     expect((await json(response)).error?.code).toBe("DAILY_CAP_REACHED");
-    expect(m.deleteFlowsWithJobs).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1, NEW_FLOW_2]);
+    expect(m.deleteRequestFlows).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1, NEW_FLOW_2]);
     expect(m.dailyRefund.mock.calls).toEqual([[expect.stringMatching(/^daily:generate:/), 2]]);
+    expect(m.insertGenerateJobs).not.toHaveBeenCalled();
     expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
   });
 
@@ -427,13 +439,34 @@ describe("POST /api/recommendations/generate", () => {
     });
     const response = await generate(post({ recommendationIds: [REC_2, REC_1] }), ctx(""));
     expect(response.status).toBe(500);
-    expect(m.deleteFlowsWithJobs).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1, NEW_FLOW_2]);
+    expect(m.deleteRequestFlows).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1, NEW_FLOW_2]);
     expect(m.dailyRefund.mock.calls).toEqual([[expect.stringMatching(/^daily:generate:/), 1]]);
+    expect(m.insertGenerateJobs).not.toHaveBeenCalled();
+  });
+
+  it("S3bR-1: cap refused and the flow cleanup fails → still DAILY_CAP_REACHED, no refund, no job row", async () => {
+    m.dailyHit.mockResolvedValue(false);
+    m.deleteRequestFlows.mockRejectedValueOnce(new Error("flows delete failed: 500"));
+    const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    expect(response.status).toBe(429);
+    expect((await json(response)).error?.code).toBe("DAILY_CAP_REACHED");
+    expect(m.dailyRefund).not.toHaveBeenCalled();
+    expect(m.insertGenerateJobs).not.toHaveBeenCalled();
+    expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
+  });
+
+  it("D-67: a failed job insert after the cap passed → INTERNAL and every unit given back", async () => {
+    m.insertGenerateJobs.mockRejectedValueOnce(new Error("jobs insert failed: 500"));
+    const response = await generate(post({ recommendationIds: [REC_2, REC_1] }), ctx(""));
+    expect(response.status).toBe(500);
+    expect(m.dailyRefund.mock.calls).toEqual([[expect.stringMatching(/^daily:generate:/), 2]]);
+    expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
+    expect(m.audit).not.toHaveBeenCalled();
   });
 
   it("R3b-1 / S3b-5: a racing insert rejected by the partial unique index → the 'already exists' error; no cap unit used, no trigger or audit", async () => {
     const { ApiError } = await import("@/server/http");
-    m.createFlowsWithJobs.mockRejectedValueOnce(new ApiError("VALIDATION_ERROR", "A flow already exists for this recommendation."));
+    m.insertGeneratingFlows.mockRejectedValueOnce(new ApiError("VALIDATION_ERROR", "A flow already exists for this recommendation."));
     const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
     expect(response.status).toBe(400);
     expect((await json(response)).error?.message).toBe("A flow already exists for this recommendation.");
@@ -443,8 +476,8 @@ describe("POST /api/recommendations/generate", () => {
     expect(m.audit).not.toHaveBeenCalled();
   });
 
-  it("R3b-1 / S3b-5: a failed flow or job insert → INTERNAL with no cap unit used", async () => {
-    m.createFlowsWithJobs.mockRejectedValueOnce(new Error("jobs insert failed: 500"));
+  it("R3b-1 / S3b-5: a failed flow insert → INTERNAL with no cap unit used", async () => {
+    m.insertGeneratingFlows.mockRejectedValueOnce(new Error("flows insert failed: 500"));
     const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
     expect(response.status).toBe(500);
     expect(m.dailyHit).not.toHaveBeenCalled();
@@ -456,7 +489,7 @@ describe("POST /api/recommendations/generate", () => {
     expect(response.status).toBe(202);
     expect(m.dailyHit).toHaveBeenCalledTimes(2);
     expect(m.dailyRefund).not.toHaveBeenCalled();
-    expect(m.deleteFlowsWithJobs).not.toHaveBeenCalled();
+    expect(m.deleteRequestFlows).not.toHaveBeenCalled();
   });
 });
 
