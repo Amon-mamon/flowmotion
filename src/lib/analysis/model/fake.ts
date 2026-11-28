@@ -49,7 +49,7 @@ function readSignals(prompt: string): FakeSignal[] {
 
 function readSentPaths(prompt: string): string[] {
   const out: string[] = [];
-  const re = /<repo_file path="([^"]*)"/g;
+  const re = /<repo_file_[0-9a-f]{32} path="([^"]*)"/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(prompt)) !== null) {
     if (match[1] !== undefined) out.push(match[1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));

@@ -1,13 +1,13 @@
 import { checkFlowSpec } from "@/lib/flowspec/check";
-import { GENERATE_MAX_FEEDBACK, type FeedbackEntry } from "@/lib/jobs/types";
-import { NODE_KEY_PATTERN, flowSpecDraftSchema, type FlowSpec } from "@/schemas/flowspec";
+import { FEEDBACK_MAX_NODE_POSITION, GENERATE_MAX_FEEDBACK, type FeedbackEntry } from "@/lib/jobs/types";
+import { flowSpecDraftSchema, type FlowSpec } from "@/schemas/flowspec";
 
 /**
  * Model output parsing for the generation `ai` step (contract section 4,
  * D-59). Model text is untrusted: it is length-capped before anything scans
  * it, the first JSON object is cut out by a linear brace scan, then Zod, the
- * `sourceFiles` filter, and `checkFlowSpec`. Failures carry our rule ids only
- * (never model text). Nothing here logs.
+ * `sourceFiles` filter, and `checkFlowSpec`. Failures carry our rule ids and
+ * node positions only (never model text, not even node keys). Nothing here logs.
  */
 
 /** 256 KB: longer response text is refused before any JSON scan or `JSON.parse` (feedback F12). */
@@ -27,7 +27,7 @@ export function dedupeFeedback(entries: readonly FeedbackEntry[]): FeedbackEntry
   const seen = new Set<string>();
   const out: FeedbackEntry[] = [];
   for (const entry of entries) {
-    const id = `${entry.rule}:${entry.nodeKey ?? ""}`;
+    const id = `${entry.rule}:${entry.node ?? ""}`;
     if (seen.has(id)) continue;
     seen.add(id);
     out.push(entry);
@@ -104,15 +104,24 @@ function filterSourceFiles(raw: Record<string, unknown>, allowed: ReadonlySet<st
   };
 }
 
-/** The node key of `nodes[i]` when the Zod issue points into a node and the key is well formed. */
-function issueNodeKey(raw: Record<string, unknown>, path: readonly PropertyKey[]): string | undefined {
-  if (path[0] !== "nodes" || typeof path[1] !== "number") return undefined;
-  const nodes = raw.nodes;
-  if (!Array.isArray(nodes)) return undefined;
-  const node: unknown = nodes[path[1]];
-  if (node === null || typeof node !== "object") return undefined;
-  const key = (node as Record<string, unknown>).key;
-  return typeof key === "string" && NODE_KEY_PATTERN.test(key) ? key : undefined;
+/** A feedback entry naming the node at 0-based `index` by its 1-based position (S3b-3). */
+export function feedbackAt(rule: FeedbackEntry["rule"], index: number | undefined): FeedbackEntry {
+  if (index === undefined || !Number.isInteger(index) || index < 0 || index >= FEEDBACK_MAX_NODE_POSITION) {
+    return { rule };
+  }
+  return { rule, node: index + 1 };
+}
+
+/** The 0-based node index when the Zod issue points into `nodes[i]`. */
+function issueNodeIndex(path: readonly PropertyKey[]): number | undefined {
+  return path[0] === "nodes" && typeof path[1] === "number" ? path[1] : undefined;
+}
+
+/** The 0-based index of the first node with this key (check errors name keys; feedback names positions). */
+function indexOfKey(nodes: readonly { key: string }[], key: string | undefined): number | undefined {
+  if (key === undefined) return undefined;
+  const index = nodes.findIndex((node) => node.key === key);
+  return index === -1 ? undefined : index;
 }
 
 /**
@@ -130,10 +139,7 @@ export function parseFlowSpecDraft(text: string, allowedSourceFiles: readonly st
   const candidate = filterSourceFiles(raw, new Set(allowedSourceFiles));
   const parsed = flowSpecDraftSchema.safeParse(candidate);
   if (!parsed.success) {
-    const entries: FeedbackEntry[] = parsed.error.issues.map((issue) => {
-      const nodeKey = issueNodeKey(candidate, issue.path);
-      return nodeKey === undefined ? { rule: "SCHEMA" } : { rule: "SCHEMA", nodeKey };
-    });
+    const entries: FeedbackEntry[] = parsed.error.issues.map((issue) => feedbackAt("SCHEMA", issueNodeIndex(issue.path)));
     return fail("invalid_output", entries.length > 0 ? entries : [{ rule: "SCHEMA" }]);
   }
 
@@ -141,11 +147,7 @@ export function parseFlowSpecDraft(text: string, allowedSourceFiles: readonly st
   if (!checked.ok) {
     return fail(
       "invalid_output",
-      checked.errors.map((error) =>
-        error.nodeKey !== undefined && NODE_KEY_PATTERN.test(error.nodeKey)
-          ? { rule: error.rule, nodeKey: error.nodeKey }
-          : { rule: error.rule },
-      ),
+      checked.errors.map((error) => feedbackAt(error.rule, indexOfKey(parsed.data.nodes, error.nodeKey))),
     );
   }
   return { ok: true, spec: checked.spec };

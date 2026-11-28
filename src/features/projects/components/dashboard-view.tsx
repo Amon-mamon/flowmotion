@@ -32,7 +32,6 @@ export function DashboardView() {
         <h2 id="flows-heading" className="text-lg font-semibold">
           Recent flows
         </h2>
-        {/* One gate for both 3b APIs (D-59): no request to /api/flows until OC-8. */}
         <RecentFlows />
       </section>
     </>

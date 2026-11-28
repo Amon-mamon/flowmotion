@@ -233,10 +233,26 @@ async function endGenerateJob(
   return result(held ? "failed" : "lock_lost", job);
 }
 
+/** Ends a generation job `done` (state cleared); the flow is already `ready`. */
+async function finishGenerateJob(deps: WorkerDeps, job: JobRow): Promise<RunResult> {
+  const held = await deps.db.updateJob(job.id, deps.workerId, {
+    status: "done",
+    state: {},
+    last_error_code: null,
+    locked_at: null,
+    locked_by: null,
+  });
+  deps.log?.("job.done", { jobId: job.id });
+  return result(held ? "done" : "lock_lost", job);
+}
+
 async function runGenerate(deps: WorkerDeps, job: JobRow): Promise<RunResult> {
   const log = deps.log;
   const flow = await deps.db.getFlow(job.ref_id);
   if (flow === null) return endGenerateJob(deps, job, "INTERNAL", false);
+  // R3b-7: `persist` already made the flow ready but the final job write lost
+  // its lock; the re-claimed job finishes `done` (state cleared), not failed.
+  if (flow.status === "ready" && job.step === "persist") return finishGenerateJob(deps, job);
   // A flow that is no longer generating (for example expired) is left alone.
   if (flow.status !== "generating") return endGenerateJob(deps, job, "INTERNAL", false);
   if (job.attempts > job.max_attempts) return endGenerateJob(deps, job, "INTERNAL", true);
@@ -302,17 +318,7 @@ async function runGenerate(deps: WorkerDeps, job: JobRow): Promise<RunResult> {
 
   if (outcome.kind === "end") return endGenerateJob(deps, job, outcome.errorCode, outcome.touchFlow ?? true);
 
-  if (outcome.kind === "done") {
-    const held = await deps.db.updateJob(job.id, deps.workerId, {
-      status: "done",
-      state: {},
-      last_error_code: null,
-      locked_at: null,
-      locked_by: null,
-    });
-    log?.("job.done", { jobId: job.id });
-    return result(held ? "done" : "lock_lost", job);
-  }
+  if (outcome.kind === "done") return finishGenerateJob(deps, job);
 
   const held = await deps.db.updateJob(job.id, deps.workerId, {
     status: "queued",

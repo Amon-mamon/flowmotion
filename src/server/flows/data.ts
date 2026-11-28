@@ -292,6 +292,23 @@ export async function createFlowsWithJobs(input: {
   return flowIds;
 }
 
+/**
+ * Removes the flows and generate jobs this request inserted (used when the
+ * daily cap refuses the request after the insert, D-67). Jobs first, so a
+ * worker never meets a job without its flow for long.
+ */
+export async function deleteFlowsWithJobs(userId: string, flowIds: readonly string[]): Promise<void> {
+  const supabase = createAdminClient();
+  const jobs = await supabase
+    .from("jobs")
+    .delete()
+    .eq("user_id", userId)
+    .eq("kind", "generate")
+    .in("ref_id", [...flowIds]);
+  if (jobs.error !== null) failed("jobs delete", jobs.error);
+  await deleteFlows(userId, flowIds);
+}
+
 async function deleteFlows(userId: string, flowIds: readonly string[]): Promise<void> {
   const supabase = createAdminClient();
   const { error } = await supabase.from("flows").delete().eq("user_id", userId).in("id", [...flowIds]);

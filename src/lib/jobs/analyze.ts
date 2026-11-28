@@ -4,6 +4,7 @@ import {
   ANALYSIS_MAX_OUTPUT_TOKENS,
   FILE_BUDGET_CHARS,
   ModelOutputInvalidError,
+  REPO_FILE_TAG_SIZING,
   buildAnalysisPrompt,
   capFileText,
   estimateRecommendationTokens,
@@ -271,7 +272,8 @@ export async function stepFetch(ctx: StepContext, batchIndex: number): Promise<S
       state.skippedBudget += 1;
       continue;
     }
-    const cost = fileBlock(file.path, result.redacted).length;
+    // Size only: a real prompt gets a random delimiter of the same length.
+    const cost = fileBlock(file.path, result.redacted, REPO_FILE_TAG_SIZING).length;
     if (state.budgetUsedChars + cost > FILE_BUDGET_CHARS) {
       state.budgetClosed = true;
       state.skippedBudget += 1;

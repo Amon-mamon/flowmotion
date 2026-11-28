@@ -191,17 +191,22 @@ describe("generation job: provider failures and the 3-call cap", () => {
   });
 
   it.each([
-    [[retryable(), INVALID, retryable(), retryable()]],
-    [[INVALID, retryable(), INVALID, retryable()]],
-    [[retryable(), INVALID, INVALID, INVALID]],
-    [[INVALID, INVALID, INVALID, INVALID]],
-    [[new Error("boom"), INVALID, INVALID, INVALID]],
-  ])("never more than 3 started calls in any mix (%#)", async (script) => {
+    [[retryable(), INVALID, retryable(), retryable()], 3, "AI_UNAVAILABLE"],
+    // The third (last started) call is an invalid draft, not a provider failure.
+    [[INVALID, retryable(), INVALID, retryable()], 3, "GENERATION_EXHAUSTED"],
+    [[retryable(), INVALID, INVALID, INVALID], 3, "GENERATION_EXHAUSTED"],
+    [[INVALID, INVALID, INVALID, INVALID], 3, "GENERATION_EXHAUSTED"],
+    // A non-provider error is INTERNAL, retried once; then two invalid drafts use up the cap.
+    [[new Error("boom"), INVALID, INVALID, INVALID], 3, "GENERATION_EXHAUSTED"],
+  ] as const)("never more than 3 started calls in any mix (%#): exact calls and final flow code", async (script, calls, code) => {
     const model = createFakeGenerationModel({ script: [...script] });
     const { db, deps, clock } = setup(model);
     await drain(deps, db, clock, 60);
-    expect(db.job.status === "done" || db.job.status === "failed").toBe(true);
-    expect(model.calls.length).toBeLessThanOrEqual(3);
+    expect(db.job.status).toBe("failed");
+    expect(db.flow.status).toBe("failed");
+    expect(db.flow.error_code).toBe(code);
+    expect(db.job.last_error_code).toBe(code);
+    expect(model.calls).toHaveLength(calls);
   });
 
   it("the counter is written to the job row before the call starts", async () => {
@@ -279,7 +284,7 @@ describe("generation job: context step", () => {
     const prompt = model.calls[0]?.prompt ?? "";
     expect(prompt).not.toContain(SECRET);
     expect(prompt).toContain("[REDACTED]");
-    expect(prompt).toContain('<repo_file path="src/app/api/orders/route.ts">');
+    expect(prompt).toMatch(/<repo_file_[0-9a-f]{32} path="src\/app\/api\/orders\/route\.ts">/);
   });
 
   it("a denied path (.env) in source_files is never fetched", async () => {

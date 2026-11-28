@@ -60,13 +60,16 @@ beforeEach(() => {
 });
 
 describe("validate step feedback", () => {
-  it("an injected validator failure → back to ai with V feedback (node key mapped from the label), then ready", async () => {
+  it("an injected validator failure → back to ai with V feedback (node position mapped from the label, never the key), then ready", async () => {
     inject.validator = [{ ok: false, errors: [{ rule: 7, nodeName: "Notify Team" }] }];
     const { db, deps, model, logs } = setup();
     await drain(deps, db);
     expect(db.flow.status).toBe("ready");
     expect(model.calls).toHaveLength(2);
-    expect(model.calls[1]?.prompt).toContain("- V7 (node notify)");
+    const retry = model.calls[1]?.prompt ?? "";
+    expect(retry).toContain("- V7 (node 3)");
+    const block = retry.slice(retry.indexOf("<previous_errors>"), retry.indexOf("</previous_errors>"));
+    expect(block).not.toContain("notify");
     const line = logs.find((entry) => entry.event === "flow.validation_failed");
     expect(line?.fields).toMatchObject({ rules: "V7", nodeKeys: "notify" });
   });

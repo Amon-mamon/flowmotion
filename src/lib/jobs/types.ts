@@ -125,10 +125,16 @@ export const FEEDBACK_RULES = [
 export const feedbackRuleSchema = z.enum(FEEDBACK_RULES);
 export type FeedbackRule = z.infer<typeof feedbackRuleSchema>;
 
+/** Highest node position feedback can name (D-64: 1..40; a node past 40 is named by rule only). */
+export const FEEDBACK_MAX_NODE_POSITION = 40;
+
 export const feedbackEntrySchema = z.strictObject({
   rule: feedbackRuleSchema,
-  /** A FlowSpec node key (already matched against the key pattern). */
-  nodeKey: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).optional(),
+  /**
+   * 1-based position of the node in the refused draft's `nodes` array (S3b-3).
+   * Never the model-chosen node key: retry feedback holds only text our code produced.
+   */
+  node: z.number().int().min(1).max(FEEDBACK_MAX_NODE_POSITION).optional(),
 });
 export type FeedbackEntry = z.infer<typeof feedbackEntrySchema>;
 

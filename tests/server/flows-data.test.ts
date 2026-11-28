@@ -43,7 +43,7 @@ function builder(table: string) {
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({ from: (table: string) => builder(table) }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-import { createFlowsWithJobs } from "@/server/flows/data";
+import { createFlowsWithJobs, deleteFlowsWithJobs } from "@/server/flows/data";
 
 const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const RECS = [
@@ -92,5 +92,16 @@ describe("createFlowsWithJobs", () => {
     calls.jobsInsertError = { code: "XX000" };
     await expect(createFlowsWithJobs({ userId: USER, recommendations: RECS })).rejects.toThrow("jobs insert failed");
     expect(calls.log.filter((entry) => entry.op === "delete").map((entry) => entry.table)).toEqual(["jobs", "flows"]);
+  });
+});
+
+describe("deleteFlowsWithJobs (D-67 cap refusal cleanup)", () => {
+  it("deletes this user's generate jobs for the ids, then the flows, scoped by user", async () => {
+    const ids = ["f1000000-0000-4000-8000-000000000001"];
+    await deleteFlowsWithJobs(USER, ids);
+    expect(calls.log.map((entry) => [entry.table, entry.op, entry.filters])).toEqual([
+      ["jobs", "delete", [["user_id", USER], ["kind", "generate"], ["ref_id", ids]]],
+      ["flows", "delete", [["user_id", USER], ["id", ids]]],
+    ]);
   });
 });

@@ -52,6 +52,8 @@ const m = vi.hoisted(() => ({
   createFlowsWithJobs: vi.fn(),
   setProjectRepoId: vi.fn(async () => undefined),
   dailyHit: vi.fn(async () => true),
+  dailyRefund: vi.fn<(key: string, units: number) => Promise<void>>(async () => undefined),
+  deleteFlowsWithJobs: vi.fn<(userId: string, flowIds: readonly string[]) => Promise<void>>(async () => undefined),
   enforceUserLimit: vi.fn(async () => undefined),
   scheduleWorkerTrigger: vi.fn(),
   pollKick: vi.fn(async (): Promise<"none" | "kicked" | "expired"> => "none"),
@@ -78,6 +80,7 @@ vi.mock("@/server/rate-limit", () => ({
   enforceUserLimit: m.enforceUserLimit,
   enforceIpLimit: vi.fn(async () => undefined),
   hitViaDatabase: m.dailyHit,
+  refundViaDatabase: m.dailyRefund,
 }));
 vi.mock("@/server/audit", () => ({ audit: m.audit }));
 vi.mock("@/server/log", () => ({ logServerInfo: m.logInfo, logServerError: vi.fn() }));
@@ -93,6 +96,7 @@ vi.mock("@/server/analyses", async (importOriginal) => ({
 vi.mock("@/server/flows/data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/flows/data")>()),
   createFlowsWithJobs: m.createFlowsWithJobs,
+  deleteFlowsWithJobs: m.deleteFlowsWithJobs,
 }));
 vi.mock("@/lib/validator", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/validator")>();
@@ -280,7 +284,7 @@ describe("POST /api/recommendations/generate", () => {
     expect(m.dailyHit).toHaveBeenCalledTimes(2);
   });
 
-  it("check order: recommendations → analysis → project → repo access → expire → active flows → daily cap → insert", async () => {
+  it("check order: recommendations → analysis → project → repo access → expire → active flows → insert → daily cap (D-67)", async () => {
     await generate(post({ recommendationIds: [REC_1] }), ctx(""));
     const relevant = state.order.filter((step) =>
       [
@@ -303,8 +307,8 @@ describe("POST /api/recommendations/generate", () => {
       "select:github_installation_repos",
       "expire",
       "select:flows",
-      "dailyCap",
       "insert",
+      "dailyCap",
     ]);
   });
 
@@ -386,7 +390,7 @@ describe("POST /api/recommendations/generate", () => {
     expect(notAllowed.status).toBe(409);
   });
 
-  it("daily cap reached → 429 DAILY_CAP_REACHED with the reset message, nothing inserted", async () => {
+  it("daily cap reached → 429 DAILY_CAP_REACHED with the reset message; this request's rows deleted; its unit refunded (D-67)", async () => {
     m.dailyHit.mockResolvedValue(false);
     const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
     expect(response.status).toBe(429);
@@ -394,17 +398,65 @@ describe("POST /api/recommendations/generate", () => {
       ok: false,
       error: { code: "DAILY_CAP_REACHED", message: "Daily limit of 30 generations reached. It resets at 00:00 UTC." },
     });
-    expect(m.createFlowsWithJobs).not.toHaveBeenCalled();
+    expect(m.deleteFlowsWithJobs).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1]);
+    expect(m.dailyRefund).toHaveBeenCalledWith(expect.stringMatching(/^daily:generate:/), 1);
+    expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
+    expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  it("S3b-5: a 2-id request crossing the cap on unit 2 → DAILY_CAP_REACHED, both rows deleted, both units given back", async () => {
+    let hits = 0;
+    m.dailyHit.mockImplementation(async () => {
+      hits += 1;
+      return hits < 2;
+    });
+    const response = await generate(post({ recommendationIds: [REC_2, REC_1] }), ctx(""));
+    expect(response.status).toBe(429);
+    expect((await json(response)).error?.code).toBe("DAILY_CAP_REACHED");
+    expect(m.deleteFlowsWithJobs).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1, NEW_FLOW_2]);
+    expect(m.dailyRefund.mock.calls).toEqual([[expect.stringMatching(/^daily:generate:/), 2]]);
     expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
   });
 
-  it("a racing insert rejected by the partial unique index → the 'already exists' error, no trigger or audit", async () => {
+  it("S3b-5: a cap database error after one unit → INTERNAL, rows deleted, the counted unit given back", async () => {
+    let hits = 0;
+    m.dailyHit.mockImplementation(async () => {
+      hits += 1;
+      if (hits === 2) throw new Error("db down");
+      return true;
+    });
+    const response = await generate(post({ recommendationIds: [REC_2, REC_1] }), ctx(""));
+    expect(response.status).toBe(500);
+    expect(m.deleteFlowsWithJobs).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1, NEW_FLOW_2]);
+    expect(m.dailyRefund.mock.calls).toEqual([[expect.stringMatching(/^daily:generate:/), 1]]);
+  });
+
+  it("R3b-1 / S3b-5: a racing insert rejected by the partial unique index → the 'already exists' error; no cap unit used, no trigger or audit", async () => {
     const { ApiError } = await import("@/server/http");
     m.createFlowsWithJobs.mockRejectedValueOnce(new ApiError("VALIDATION_ERROR", "A flow already exists for this recommendation."));
     const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
     expect(response.status).toBe(400);
+    expect((await json(response)).error?.message).toBe("A flow already exists for this recommendation.");
+    expect(m.dailyHit).not.toHaveBeenCalled();
+    expect(m.dailyRefund).not.toHaveBeenCalled();
     expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
     expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  it("R3b-1 / S3b-5: a failed flow or job insert → INTERNAL with no cap unit used", async () => {
+    m.createFlowsWithJobs.mockRejectedValueOnce(new Error("jobs insert failed: 500"));
+    const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    expect(response.status).toBe(500);
+    expect(m.dailyHit).not.toHaveBeenCalled();
+    expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
+  });
+
+  it("success consumes exactly one unit per id and refunds nothing", async () => {
+    const response = await generate(post({ recommendationIds: [REC_2, REC_1] }), ctx(""));
+    expect(response.status).toBe(202);
+    expect(m.dailyHit).toHaveBeenCalledTimes(2);
+    expect(m.dailyRefund).not.toHaveBeenCalled();
+    expect(m.deleteFlowsWithJobs).not.toHaveBeenCalled();
   });
 });
 

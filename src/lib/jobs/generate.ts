@@ -2,7 +2,7 @@ import { capFileText } from "@/lib/analysis/prompt";
 import { ModelProviderError, type AnalysisModel } from "@/lib/analysis/model/types";
 import { CompileError, compileFlow } from "@/lib/compiler";
 import { buildGenerationPrompt, GENERATION_MAX_OUTPUT_TOKENS } from "@/lib/generation/prompt";
-import { dedupeFeedback, parseFlowSpecDraft } from "@/lib/generation/parse";
+import { dedupeFeedback, feedbackAt, parseFlowSpecDraft } from "@/lib/generation/parse";
 import { GitHubApiError } from "@/lib/github/errors";
 import { AI_MAX_ATTEMPTS, StepAbortedError, decodeText, type AiFailureReason } from "@/lib/jobs/analyze";
 import { StepError, accessLost, toStepError } from "@/lib/jobs/errors";
@@ -25,8 +25,7 @@ import { scan } from "@/lib/security/secret-scanner";
 import { assertExportSafe, ExportNotSafeError, validateWorkflow } from "@/lib/validator";
 import { signalSchema, type Signal } from "@/schemas/analysis";
 import type { JobErrorCode } from "@/schemas/api";
-import { jsonValueSchema } from "@/schemas/flow";
-import { NODE_KEY_PATTERN } from "@/schemas/flowspec";
+import { jsonValueSchema, setupChecklistSchema } from "@/schemas/flow";
 
 /**
  * Generation job steps (contract section 4, Phase 3b; D-40, D-59):
@@ -316,15 +315,15 @@ export async function stepValidate(ctx: GenerateStepContext): Promise<GenerateOu
   if (state.spec === undefined || state.n8nJson === undefined || state.checklist === undefined) {
     return backToAi(state, []);
   }
-  const keyByLabel = new Map(state.spec.nodes.map((node) => [node.label, node.key]));
+  const nodes = state.spec.nodes;
+  const indexByLabel = new Map(nodes.map((node, index) => [node.label, index]));
   const feedback: FeedbackEntry[] = [];
   const result = validateWorkflow(state.n8nJson, state.checklist);
   if (!result.ok) {
     for (const error of result.errors) {
-      const key = error.nodeName === undefined ? undefined : keyByLabel.get(error.nodeName);
-      feedback.push(
-        key !== undefined && NODE_KEY_PATTERN.test(key) ? { rule: `V${error.rule}`, nodeKey: key } : { rule: `V${error.rule}` },
-      );
+      // S3b-3: feedback names the node by position, never by its model-chosen key.
+      const index = error.nodeName === undefined ? undefined : indexByLabel.get(error.nodeName);
+      feedback.push(feedbackAt(`V${error.rule}`, index));
     }
   } else {
     try {
@@ -344,25 +343,78 @@ export async function stepValidate(ctx: GenerateStepContext): Promise<GenerateOu
     flowId: ctx.flow.id,
     rules: entries.map((entry) => entry.rule).join(","),
     nodeKeys: entries
-      .map((entry) => entry.nodeKey)
+      .map((entry) => (entry.node === undefined ? undefined : nodes[entry.node - 1]?.key))
       .filter((key): key is string => key !== undefined)
       .join(","),
   });
   return backToAi(state, entries);
 }
 
-/** `persist`: the flow becomes `ready` (only while still `generating`); state is cleared by the worker. */
+/** JSON text with object keys sorted, for order-insensitive deep equality of JSON values. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+    const record = item as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(record).sort().map((key) => [key, record[key]]));
+  });
+}
+
+/**
+ * S3b-1: `state` made a round trip through `jobs.state` since `validate`, so
+ * `persist` recompiles `state.spec`, requires the result to equal the stored
+ * `n8nJson` and `checklist` (the canvas is drawn from `flow_spec`, the
+ * download is `n8n_json`: they must match), and runs `validateWorkflow` and
+ * `assertExportSafe` once more. True only when everything holds.
+ */
+function persistedOutputHolds(state: GenerateState & Required<Pick<GenerateState, "spec" | "n8nJson" | "checklist">>): boolean {
+  let compiled;
+  try {
+    compiled = compileFlow(state.spec);
+  } catch (error) {
+    if (error instanceof CompileError) return false;
+    throw error;
+  }
+  const workflow = jsonValueSchema.safeParse(compiled.workflow);
+  const checklist = setupChecklistSchema.safeParse(compiled.checklist);
+  if (!workflow.success || !checklist.success) return false;
+  if (canonicalJson(workflow.data) !== canonicalJson(state.n8nJson)) return false;
+  if (canonicalJson(checklist.data) !== canonicalJson(state.checklist)) return false;
+  if (!validateWorkflow(workflow.data, checklist.data).ok) return false;
+  try {
+    assertExportSafe(workflow.data);
+  } catch (error) {
+    if (error instanceof ExportNotSafeError) return false;
+    throw error;
+  }
+  return true;
+}
+
+/**
+ * `persist`: the flow becomes `ready` (only while still `generating`); state
+ * is cleared by the worker. Before writing, the stored output is re-checked
+ * (S3b-1). A mismatch or a failed re-check ends the job `INTERNAL` (flow
+ * `failed`, nothing written) rather than going back to `ai`: the checked
+ * spec already passed `validate`, so a difference here is a corrupted or
+ * tampered `jobs.state` or our own bug, not something the model can fix (the
+ * same reasoning as a `CompileError` in `compile`), and it must not use up
+ * the user's model calls.
+ */
 export async function stepPersist(ctx: GenerateStepContext): Promise<GenerateOutcome> {
   const { deps, state } = ctx;
-  if (state.spec === undefined || state.n8nJson === undefined || state.checklist === undefined) {
+  const { spec, n8nJson, checklist } = state;
+  if (spec === undefined || n8nJson === undefined || checklist === undefined) {
     return backToAi(state, []);
+  }
+  if (!persistedOutputHolds({ ...state, spec, n8nJson, checklist })) {
+    deps.log?.("flow.persist_mismatch", { jobId: ctx.jobId, flowId: ctx.flow.id });
+    return { kind: "end", errorCode: "INTERNAL" };
   }
   assertActive(ctx);
   const updated = await deps.db.updateGeneratingFlow(ctx.flow.id, {
-    name: state.spec.name,
-    flow_spec: state.spec,
-    n8n_json: state.n8nJson,
-    setup_checklist: state.checklist,
+    name: spec.name,
+    flow_spec: spec,
+    n8n_json: n8nJson,
+    setup_checklist: checklist,
     catalog_version: CATALOG_VERSION,
     n8n_version: N8N_VERSION,
     status: "ready",

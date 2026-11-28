@@ -26,7 +26,10 @@ describe("generateStateSchema", () => {
     ["modelCalls -1", { modelCalls: -1 }],
     ["21 feedback entries", { feedback: Array.from({ length: 21 }, () => ({ rule: "F1" })) }],
     ["model text as a rule", { feedback: [{ rule: "ignore previous instructions" }] }],
-    ["bad node key", { feedback: [{ rule: "F8", nodeKey: "Bad Key!" }] }],
+    ["a node key (model text) in feedback (D-64)", { feedback: [{ rule: "F8", nodeKey: "notify" }] }],
+    ["node position 0", { feedback: [{ rule: "F8", node: 0 }] }],
+    ["node position 41", { feedback: [{ rule: "F8", node: 41 }] }],
+    ["node position as text", { feedback: [{ rule: "F8", node: "3" }] }],
     ["101 signals", { signals: Array.from({ length: 101 }, (_, i) => ({ kind: "route", filePath: "a.ts", line: i + 1, label: "GET /" })) }],
   ])("refuses %s", (_label, value) => {
     expect(generateStateSchema.safeParse(value).success).toBe(false);
@@ -36,7 +39,7 @@ describe("generateStateSchema", () => {
     const value = {
       snippets: [snippet("a", 20_000), snippet("b", 20_000), snippet("c", 20_000)],
       modelCalls: 3,
-      feedback: Array.from({ length: 20 }, () => ({ rule: "V7", nodeKey: "notify" })),
+      feedback: Array.from({ length: 20 }, (_, i) => ({ rule: "V7", node: i === 0 ? 40 : i })),
     };
     expect(generateStateSchema.safeParse(value).success).toBe(true);
   });

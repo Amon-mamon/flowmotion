@@ -9,8 +9,43 @@ vi.mock("@/lib/env.server", () => ({
 }));
 
 const rpc = vi.fn();
+/** In-memory `rate_limits` for the refund compare-and-swap. */
+const counters = vi.hoisted(() => ({
+  rows: new Map<string, number>(),
+  /** Called before each update applies (to simulate a concurrent writer). */
+  beforeUpdate: null as null | (() => void),
+  updates: 0,
+}));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({ rpc }),
+  createAdminClient: () => ({
+    rpc,
+    from: (table: string) => {
+      if (table !== "rate_limits") throw new Error(`unexpected table ${table}`);
+      return {
+        select: () => ({
+          eq: (_column: string, key: string) => ({
+            maybeSingle: async () => {
+              const count = counters.rows.get(key);
+              return { data: count === undefined ? null : { count }, error: null };
+            },
+          }),
+        }),
+        update: (patch: { count: number }) => ({
+          eq: (_c1: string, key: string) => ({
+            eq: (_c2: string, expected: number) => ({
+              select: async () => {
+                counters.updates += 1;
+                counters.beforeUpdate?.();
+                if (counters.rows.get(key) !== expected) return { data: [], error: null };
+                counters.rows.set(key, patch.count);
+                return { data: [{ key }], error: null };
+              },
+            }),
+          }),
+        }),
+      };
+    },
+  }),
 }));
 
 import { ApiError } from "@/server/http";
@@ -21,6 +56,7 @@ import {
   enforceRateLimit,
   enforceUserLimit,
   rateLimitKey,
+  refundViaDatabase,
   retryAfterSeconds,
   windowStart,
 } from "@/server/rate-limit";
@@ -124,5 +160,41 @@ describe("database-backed hit", () => {
     rpc.mockResolvedValueOnce({ data: null, error: { code: "42883" } });
     await expect(enforceUserLimit("x", "u")).rejects.toMatchObject({ code: "INTERNAL" });
     spy.mockRestore();
+  });
+});
+
+describe("refundViaDatabase (compare-and-swap, no SQL function)", () => {
+  it("takes units back, never below 0; a missing row is a no-op", async () => {
+    counters.rows = new Map([["k", 5]]);
+    counters.beforeUpdate = null;
+    await refundViaDatabase("k", 2);
+    expect(counters.rows.get("k")).toBe(3);
+    await refundViaDatabase("k", 10);
+    expect(counters.rows.get("k")).toBe(0);
+    await refundViaDatabase("missing", 1);
+    expect(counters.rows.has("missing")).toBe(false);
+  });
+
+  it("retries when a concurrent hit changes the count, and keeps that hit", async () => {
+    counters.rows = new Map([["k", 30]]);
+    counters.updates = 0;
+    let once = true;
+    counters.beforeUpdate = () => {
+      if (once) {
+        once = false;
+        counters.rows.set("k", 31);
+      }
+    };
+    await refundViaDatabase("k", 3);
+    expect(counters.rows.get("k")).toBe(28);
+    expect(counters.updates).toBe(2);
+    counters.beforeUpdate = null;
+  });
+
+  it("throws after losing every try", async () => {
+    counters.rows = new Map([["k", 10]]);
+    counters.beforeUpdate = () => counters.rows.set("k", (counters.rows.get("k") ?? 0) + 1);
+    await expect(refundViaDatabase("k", 1)).rejects.toThrow(/compare-and-swap/);
+    counters.beforeUpdate = null;
   });
 });

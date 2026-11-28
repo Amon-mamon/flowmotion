@@ -1,12 +1,13 @@
 import { audit } from "@/server/audit";
 import { setProjectRepoId } from "@/server/analyses";
 import { requireSameOrigin, requireUser } from "@/server/auth";
-import { enforceDailyCap } from "@/server/daily-cap";
+import { consumeDailyCapAllOrNothing } from "@/server/daily-cap";
 import {
   FLOW_EXISTS_MESSAGE,
   ONE_ANALYSIS_MESSAGE,
   RECONNECT_TO_GENERATE,
   createFlowsWithJobs,
+  deleteFlowsWithJobs,
   getAnalysisRefForUser,
   getRecommendationsForUser,
   hasActiveFlow,
@@ -24,9 +25,16 @@ import { generateBodySchema } from "@/schemas/flow";
  * Origin → 10/min (route `generate`) → body → every recommendation is the
  * user's (NOT_FOUND) and from one analysis → installation present →
  * repository access + S2-1 name match (GITHUB_REFRESH_REQUIRED) → no
- * generating/ready flow → stale analysis unless allowStale → daily cap
- * (counted per recommendation, consumed last) → insert flows + jobs → trigger
- * the worker → audit `flow.generate` per flow.
+ * generating/ready flow → stale analysis unless allowStale → insert flows +
+ * jobs → daily cap (counted per recommendation) → trigger the worker → audit
+ * `flow.generate` per flow.
+ *
+ * D-67 (S3b-5, R3b-1): a failed request never consumes cap units. The cap is
+ * consumed only after the insert succeeded, so a lost insert race or a failed
+ * insert never touches it; a cap refusal (or cap error) deletes this
+ * request's flows and jobs, and `consumeDailyCapAllOrNothing` gives back every
+ * unit it added. The 30/day cap is never exceeded. The worker is triggered
+ * only after the cap passed.
  */
 export const POST = withApi("recommendations.generate", async (request) => {
   const user = await requireUser();
@@ -64,8 +72,6 @@ export const POST = withApi("recommendations.generate", async (request) => {
     throw new ApiError("PROJECT_STALE_ANALYSIS");
   }
 
-  await enforceDailyCap(user.id, "generate", ids.length);
-
   const byId = new Map(recs.map((rec) => [rec.id, rec]));
   const flowIds = await createFlowsWithJobs({
     userId: user.id,
@@ -75,6 +81,12 @@ export const POST = withApi("recommendations.generate", async (request) => {
       return { id: rec.id, title: rec.title };
     }),
   });
+  try {
+    await consumeDailyCapAllOrNothing(user.id, "generate", ids.length);
+  } catch (error) {
+    await deleteFlowsWithJobs(user.id, flowIds);
+    throw error;
+  }
   scheduleWorkerTrigger({ userId: user.id });
   for (const flowId of flowIds) await audit(user.id, "flow.generate", flowId);
   return ok({ flowIds }, 202);

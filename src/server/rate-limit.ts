@@ -1,5 +1,7 @@
 import "server-only";
 
+import { z } from "zod";
+
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ApiError, getClientIp } from "@/server/http";
 import { logServerError } from "@/server/log";
@@ -58,6 +60,40 @@ export async function hitViaDatabase(key: string, limit: number): Promise<boolea
   if (error !== null) throw new Error(`rate_limit_hit failed: ${error.code ?? "unknown"}`);
   if (typeof data !== "boolean") throw new Error("rate_limit_hit returned a non-boolean");
   return data;
+}
+
+export type RateLimitRefund = (key: string, units: number) => Promise<void>;
+
+const refundRowSchema = z.strictObject({ count: z.number().int() });
+const REFUND_TRIES = 5;
+
+/**
+ * Takes `units` back from a counter (never below 0) without a new SQL
+ * function: compare-and-swap on `count` (the update only applies while the
+ * row still holds the value just read), retried on a concurrent change. A
+ * missing row is nothing to refund. Throws on a database error or when every
+ * try lost to a concurrent writer.
+ */
+export async function refundViaDatabase(key: string, units: number): Promise<void> {
+  if (!Number.isInteger(units) || units <= 0) return;
+  const supabase = createAdminClient();
+  for (let attempt = 0; attempt < REFUND_TRIES; attempt += 1) {
+    const read = await supabase.from("rate_limits").select("count").eq("key", key).maybeSingle();
+    if (read.error !== null) throw new Error(`rate_limits read failed: ${read.error.code ?? "unknown"}`);
+    if (read.data === null) return;
+    const current = refundRowSchema.parse(read.data).count;
+    const next = Math.max(0, current - units);
+    if (next === current) return;
+    const written = await supabase
+      .from("rate_limits")
+      .update({ count: next })
+      .eq("key", key)
+      .eq("count", current)
+      .select("key");
+    if (written.error !== null) throw new Error(`rate_limits refund failed: ${written.error.code ?? "unknown"}`);
+    if (Array.isArray(written.data) && written.data.length > 0) return;
+  }
+  throw new Error("rate_limits refund lost every compare-and-swap");
 }
 
 /** Per-user default limit for /api/* routes. */

@@ -39,7 +39,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { dailyCapKey, dailyCapMessage, enforceDailyCap } from "@/server/daily-cap";
+import { consumeDailyCapAllOrNothing, dailyCapKey, dailyCapMessage, enforceDailyCap } from "@/server/daily-cap";
 import { ApiError } from "@/server/http";
 import { isJobExpired, pollKick, runsWorkerLocally, shouldPollKick, triggerWorker } from "@/server/jobs/trigger";
 
@@ -190,6 +190,54 @@ describe("daily caps", () => {
     expect((error as ApiError).code).toBe("DAILY_CAP_REACHED");
     expect((error as ApiError).status).toBe(429);
     expect(hit).toHaveBeenLastCalledWith(expect.stringMatching(/^daily:analyze:u1:/), 10);
+  });
+
+  it("D-67: the generate cap keeps no unit when it refuses; the counter returns to its value before the request", async () => {
+    let count = 28;
+    const hit = vi.fn(async (_key: string, limit: number) => {
+      count += 1;
+      return count <= limit;
+    });
+    const refund = vi.fn(async (_key: string, units: number) => {
+      count -= units;
+    });
+    const error = await consumeDailyCapAllOrNothing("u1", "generate", 3, { hit, refund }).catch((e: unknown) => e);
+    expect((error as ApiError).code).toBe("DAILY_CAP_REACHED");
+    expect(refund).toHaveBeenCalledWith(expect.stringMatching(/^daily:generate:u1:/), 3);
+    expect(count).toBe(28);
+    // The 2 remaining units are still usable, and the 30/day cap is never exceeded.
+    await consumeDailyCapAllOrNothing("u1", "generate", 2, { hit, refund });
+    expect(count).toBe(30);
+    await expect(consumeDailyCapAllOrNothing("u1", "generate", 1, { hit, refund })).rejects.toMatchObject({
+      code: "DAILY_CAP_REACHED",
+    });
+    expect(count).toBe(30);
+  });
+
+  it("D-67: a failed hit → INTERNAL, only the units counted before it are given back; a failed refund still reports the cap error", async () => {
+    let calls = 0;
+    const hit = vi.fn(async () => {
+      calls += 1;
+      if (calls === 3) throw new Error("db down");
+      return true;
+    });
+    const refund = vi.fn(async () => undefined);
+    await expect(consumeDailyCapAllOrNothing("u1", "generate", 4, { hit, refund })).rejects.toMatchObject({ code: "INTERNAL" });
+    expect(refund).toHaveBeenCalledWith(expect.any(String), 2);
+
+    const failingRefund = vi.fn(async () => {
+      throw new Error("refund failed");
+    });
+    await expect(
+      consumeDailyCapAllOrNothing("u1", "generate", 1, { hit: async () => false, refund: failingRefund }),
+    ).rejects.toMatchObject({ code: "DAILY_CAP_REACHED" });
+    expect(failingRefund).toHaveBeenCalledOnce();
+  });
+
+  it("D-67: success refunds nothing", async () => {
+    const refund = vi.fn(async () => undefined);
+    await consumeDailyCapAllOrNothing("u1", "generate", 2, { hit: async () => true, refund });
+    expect(refund).not.toHaveBeenCalled();
   });
 
   it("counts each unit for generate", async () => {
