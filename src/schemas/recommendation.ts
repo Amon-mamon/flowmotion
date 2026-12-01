@@ -5,6 +5,7 @@ import {
   isAllowedNodeType,
   type AllowedNodeType,
 } from "@/lib/n8n-catalog/allowlist";
+import { containsSchemeSeparator } from "@/lib/flowspec/expression";
 import { uuidSchema } from "@/schemas/api";
 
 /**
@@ -59,13 +60,35 @@ export const AUTOMATION_SIZES = ["quick", "standard", "advanced"] as const;
 export const automationSizeSchema = z.enum(AUTOMATION_SIZES);
 export type AutomationSize = z.infer<typeof automationSizeSchema>;
 
+/** A host-like token with a fixed TLD list; also catches e-mail addresses (D-79). */
+const HOW_IT_WORKS_HOST =
+  /(?<![A-Za-z0-9-])[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:com|net|org|io|dev|app|ai|co|xyz|info|biz|site|online|tech|cloud|link|uk|de|eu)(?![A-Za-z0-9-])/i;
+
+/** Invisible and bidi characters (D-79). */
+const HOW_IT_WORKS_INVISIBLE = /[\u00AD\u061C\u180E\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
+
+/**
+ * No link, host or invisible / bidi character in a "How it works" string
+ * (D-79, contract section 11 "Phase 3c review fixes" B3). Accepted limit: an
+ * obfuscated host written in words passes; it is plain, non-clickable text.
+ */
+export function isLinkFreeText(value: string): boolean {
+  if (value.includes("://") || containsSchemeSeparator(value)) return false;
+  if (value.toLowerCase().includes("www.")) return false;
+  if (HOW_IT_WORKS_HOST.test(value)) return false;
+  return !HOW_IT_WORKS_INVISIBLE.test(value);
+}
+
 /**
  * One "How it works" string: trimmed plain text, no control characters (so no
- * line breaks or tabs), no leading "=" (n8n expression marker), no "{{".
+ * line breaks or tabs), no leading "=" (n8n expression marker), no "{{", and
+ * no link, host or invisible character (D-79).
  */
 const howItWorksText = (min: number, max: number) =>
   z
     .string()
+    // Before trim: trim would remove a leading or trailing U+FEFF / U+2028.
+    .refine(isLinkFreeText, { message: "Links, hosts and invisible characters are not allowed" })
     .trim()
     .min(min)
     .max(max)

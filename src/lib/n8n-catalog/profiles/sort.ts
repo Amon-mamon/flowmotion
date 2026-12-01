@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { fieldList } from "@/lib/explain/text";
+import { capText, joinList, LIST_ITEM_MAX } from "@/lib/explain/text";
 import { fieldPathSchema } from "@/lib/flowspec/values";
 
 import { defineProfile, one, plain, unnamed } from "./types";
@@ -32,7 +32,7 @@ export const sortProfile = defineProfile({
   }),
   explain: (params) =>
     plain(
-      `Sorts the items by ${fieldList(params.by.map((item) => `${item.field} (${item.order === "asc" ? "ascending" : "descending"})`))}.`,
+      `Sorts the items by ${joinList(params.by.map((item) => `${capText(item.field, LIST_ITEM_MAX)} (${item.order === "asc" ? "ascending" : "descending"})`))}.`,
     ),
   promptReference: 'sort: sorts items. params: { by: { field: FieldPath, order: "asc" | "desc" }[1..3] }',
 });

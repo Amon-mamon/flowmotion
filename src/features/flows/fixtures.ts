@@ -257,9 +257,12 @@ export const readyExplanation: FlowExplanation = {
     { position: 6, nodeKey: "reply", title: "Reply to caller", text: "Answers the original request with ok." },
   ],
   effects: {
+    readsData: [],
     sendsMessages: ["the team Slack channel"],
     writesData: ["the order_events table"],
     callsExternal: ["your API"],
+    repliesToCaller: [],
+    publicTrigger: false,
   },
   needs: [
     { kind: "credential", label: "Postgres", detail: "Connect your Postgres account in n8n on: Log order." },
@@ -280,7 +283,14 @@ export const minimalExplanation: FlowExplanation = {
   summary: "It starts when you run the flow by hand in n8n. It has no further steps.",
   trigger: { nodeKey: "start", title: "Start", text: "Starts when you run the flow by hand in n8n." },
   steps: [],
-  effects: { sendsMessages: [], writesData: [], callsExternal: [] },
+  effects: {
+    readsData: [],
+    sendsMessages: [],
+    writesData: [],
+    callsExternal: [],
+    repliesToCaller: [],
+    publicTrigger: false,
+  },
   needs: [],
 };
 

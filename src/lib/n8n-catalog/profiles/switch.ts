@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { fieldList, placeholderRoles, textPreview } from "@/lib/explain/text";
+import { joinList, placeholderRoles, textPreview } from "@/lib/explain/text";
 import { isValidText, TEXT_RULE_MESSAGE, valueSchema } from "@/lib/flowspec/values";
 
 import { filterParameter } from "./conditions";
@@ -52,7 +52,7 @@ export const switchProfile = defineProfile({
   },
   explain: (params) => ({
     text:
-      `Sends each item down a path by ${textPreview(params.value)}: ${fieldList(params.cases.map((item) => textPreview(item)))}` +
+      `Sends each item down a path by ${textPreview(params.value)}: ${joinList(params.cases.map((item) => textPreview(item)))}` +
       (params.fallback ? ", or down the fallback path when nothing matches." : ". Items that match no case stop here."),
     effect: null,
     placeholders: placeholderRoles([], [params.value, ...params.cases]),

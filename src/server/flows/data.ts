@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { toIso, type NewestFlow } from "@/server/db-rows";
 import { ApiError } from "@/server/http";
+import { logServerInfo } from "@/server/log";
 import { jobErrorCodeSchema } from "@/schemas/api";
 import { flowStatusSchema, type FlowSummary } from "@/schemas/flow";
 import { flowSpecSchema } from "@/schemas/flowspec";
@@ -154,11 +155,20 @@ export async function linksForFlows(
   return out;
 }
 
-/** Phase 3c (D-73): the computed size level of a ready flow; null otherwise or when the spec is unreadable. */
-export function summarySize(row: Pick<FlowListRow, "status" | "flow_spec">): AutomationSize | null {
+/**
+ * Phase 3c (D-73): the computed size level of a ready flow; null otherwise or
+ * when the spec is unreadable (logged by id only, R3c-9). Accepted: a spec
+ * that parses but whose `explainFlow` throws shows a size here while the
+ * detail page shows it unreadable; both are "never expected" cases.
+ */
+export function summarySize(row: Pick<FlowListRow, "id" | "status" | "flow_spec">): AutomationSize | null {
   if (row.status !== "ready") return null;
   const parsed = flowSpecSchema.safeParse(row.flow_spec);
-  return parsed.success ? flowSize(parsed.data).level : null;
+  if (!parsed.success) {
+    logServerInfo("flows.list", { flowId: row.id, code: "STORED_FLOW_UNREADABLE" });
+    return null;
+  }
+  return flowSize(parsed.data).level;
 }
 
 /** GET /api/flows: the user's flows, newest first, at most 20. */

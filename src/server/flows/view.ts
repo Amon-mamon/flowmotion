@@ -10,6 +10,8 @@ import { toIso } from "@/server/db-rows";
 import { parseJobErrorCode, type FlowDetailRow, type FlowLinks } from "@/server/flows/data";
 import { logServerInfo } from "@/server/log";
 import {
+  flowExplanationSchema,
+  flowSizeInfoSchema,
   setupChecklistSchema,
   type FlowDetail,
   type FlowEdgeView,
@@ -81,9 +83,13 @@ export function buildFlowDetail(row: FlowDetailRow, links: FlowLinks): FlowDetai
     checklist = parsedChecklist.success ? parsedChecklist.data : null;
     if (spec !== null && drawn !== null && checklist !== null) {
       // Phase 3c (D-73, D-75): built by code at read time, never by the model.
+      // The caps are applied by code (D-78); the result is still parsed here
+      // so the client can never receive an explanation its schema rejects.
       try {
-        explanation = explainFlow(spec, checklist);
-        size = flowSize(spec);
+        const builtExplanation = flowExplanationSchema.safeParse(explainFlow(spec, checklist));
+        const builtSize = flowSizeInfoSchema.safeParse(flowSize(spec));
+        explanation = builtExplanation.success ? builtExplanation.data : null;
+        size = builtSize.success ? builtSize.data : null;
       } catch {
         explanation = null;
       }

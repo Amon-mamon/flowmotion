@@ -36,6 +36,7 @@ Last updated: 2026-11-28 (after Phase 3b fixes).
 - Before real users: no `ANALYSIS_PROVIDER=openrouter` or `OPENROUTER_API_KEY` on Vercel or worker secrets (system key).
 
 ## Small known items
+- **cross-spawn advisory (S3c-2, GHSA-ghv9-86vm-4v8m, Windows-only, dev tools only):** pin `"overrides": { "cross-spawn": "7.1.0" }` on or after 2026-12-12 (7.1.0 was published 2026-11-28; packages must be at least 2 weeks old). Accepted until then: not exploitable on macOS, Linux or Vercel.
 - ~~Phase 3b lows~~ fixed 2026-11-28 (`9022541` + follow-up): S3b-1..5, R3b-1..7, R3bR-1/2, S3bR-1; re-checks 0 high, 0 medium. Left: R3b-6 run `npm run check:worker-deno` with Deno before deploying the worker. Rare residual: if the cleanup delete fails after a cap refusal, that request's flows stay `generating` with no job and block a new generation for that recommendation (needs a DB error; fix later with an expiry for job-less generating flows).
 - Phase 2e-ui lows carried to the full Phase 2e (owner's go needed): R2eu-3 three model validation messages not yet in design.md; R2eu-5 pin the `keyHint` format in the contract.
 - Phase 3a carried lows (D-53): R3a-4 catalog generator ignores per-version display rules (documented in node-catalog.md); a test near the R3a-6 size limit; pinned integrity hash for the n8n package and a pinned Docker image for the import test (rest of S3a-9); informational: forbid `toString`/`valueOf` names, cap node input/output counts at 16, every-minute schedules.

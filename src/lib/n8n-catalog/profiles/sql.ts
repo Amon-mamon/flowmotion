@@ -34,7 +34,7 @@ export function explainSql(params: SqlParams, product: "Postgres" | "Supabase"):
   if (params.operation === "select") {
     return {
       text: `Reads up to ${params.limit} rows from the ${product} table ${params.table}.`,
-      effect: null,
+      effect: { kind: "readsData", target: `${product} table ${params.table}` },
       placeholders: [],
     };
   }

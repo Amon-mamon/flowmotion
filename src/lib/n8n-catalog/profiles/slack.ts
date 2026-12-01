@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { placeholderRoles, textPreview } from "@/lib/explain/text";
+import { messagePreview, placeholderRoles } from "@/lib/explain/text";
 import { placeholderSchema, textSchema } from "@/lib/flowspec/values";
 
 import { defineProfile, locator, one, unnamed } from "./types";
@@ -25,7 +25,7 @@ export const slackProfile = defineProfile({
     otherOptions: {},
   }),
   explain: (params) => ({
-    text: `Posts the message ${textPreview(params.text)} to your Slack channel ${params.channel}.`,
+    text: `Posts the message ${messagePreview(params.text)} to your Slack channel ${params.channel}.`,
     effect: { kind: "sendsMessages", target: `Slack channel ${params.channel}` },
     placeholders: placeholderRoles([{ token: params.channel, role: "The Slack channel to post in" }], [params.text]),
   }),

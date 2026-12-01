@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -126,11 +126,27 @@ describe.each(SPEC_NAMES)("explainFlow on conformance spec %s", (name) => {
       } else if (item.nodeType === `${NODE_TYPE_PREFIX}httpRequest`) {
         expect(effect?.kind).toBe("callsExternal");
         expect(explanation.effects.callsExternal).toContain(effect?.target);
+      } else if (
+        (["postgres", "supabase"].some((n) => item.nodeType === `${NODE_TYPE_PREFIX}${n}`) && item.params.operation === "select") ||
+        (item.nodeType === `${NODE_TYPE_PREFIX}googleSheets` && item.params.operation === "read")
+      ) {
+        expect(effect?.kind).toBe("readsData");
+        expect(explanation.effects.readsData).toContain(effect?.target);
+      } else if (item.nodeType === `${NODE_TYPE_PREFIX}respondToWebhook`) {
+        expect(effect?.kind).toBe("repliesToCaller");
+        expect(explanation.effects.repliesToCaller).toContain(effect?.target);
       } else {
         expect(effect).toBeNull();
       }
     }
-    for (const list of Object.values(explanation.effects)) expect(new Set(list).size).toBe(list.length);
+    const { publicTrigger, ...lists } = explanation.effects;
+    expect(publicTrigger).toBe(trigger?.nodeType === `${NODE_TYPE_PREFIX}webhook`);
+    for (const list of Object.values(lists)) expect(new Set(list).size).toBe(list.length);
+    for (const list of Object.values(lists)) for (const target of list) expect(target.length).toBeLessThanOrEqual(200);
+    for (const text of [explanation.summary, explanation.trigger.text, ...explanation.steps.map((step) => step.text)]) {
+      expect(text.length).toBeLessThanOrEqual(1000);
+    }
+    expect(flowExplanationSchema.parse(explanation)).toEqual(explanation);
   });
 
   it("no text contains {{ or starts with =", () => {
@@ -217,26 +233,90 @@ describe("explainFlow rules", () => {
   });
 });
 
-describe("source rules (contract section 11 'Phase 3c' item 8)", () => {
+/**
+ * Module specifiers of a source text: `import … from "x"`, `import "x"`,
+ * `export … from "x"`, `import("x")`, `require("x")` (R3c-10).
+ */
+function specifiers(text: string): string[] {
+  const out: string[] = [];
+  const patterns = [
+    /\b(?:import|export)\s[^;]*?\bfrom\s*["']([^"']+)["']/g,
+    /\bimport\s*["']([^"']+)["']/g,
+    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
+    /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g,
+  ];
+  for (const pattern of patterns) for (const match of text.matchAll(pattern)) if (match[1] !== undefined) out.push(match[1]);
+  return out;
+}
+
+/** Repo-relative module path without extension or `/index`, or null for a package. */
+function resolveSpecifier(root: string, fromFile: string, specifier: string): string | null {
+  let absolute: string;
+  if (specifier.startsWith("@/")) absolute = join(root, "src", specifier.slice(2));
+  else if (specifier.startsWith(".")) absolute = resolve(dirname(fromFile), specifier);
+  else return null;
+  return relative(root, absolute)
+    .replace(/\\/g, "/")
+    .replace(/\.(?:ts|tsx|js|mjs)$/, "")
+    .replace(/\/index$/, "");
+}
+
+describe("source rules (contract section 11 'Phase 3c' item 8; review fixes B9, R3c-10)", () => {
   const root = resolve(process.cwd());
   function files(dir: string): string[] {
     return readdirSync(dir).flatMap((entry) => {
       const full = join(dir, entry);
       if (statSync(full).isDirectory()) return entry === "node_modules" ? [] : files(full);
-      return /\.(ts|tsx)$/.test(entry) ? [full] : [];
+      return /\.(ts|tsx)$/.test(entry) && !/\.test\.tsx?$/.test(entry) ? [full] : [];
     });
   }
   const sources = [...files(join(root, "src")), ...files(join(root, "supabase", "functions"))];
 
-  it("src/lib/explain/flow.ts is imported only by src/server/flows/view.ts; size.ts only by the flows read paths", () => {
-    const importers = (module: string) =>
-      sources
-        .filter((file) => new RegExp(`from "@/lib/explain/${module}"`).test(readFileSync(file, "utf8")))
-        .map((file) => relative(root, file))
-        .sort();
-    expect(importers("flow")).toEqual(["src/server/flows/view.ts"]);
+  const importsOf = (file: string, text: string) =>
+    specifiers(text).map((specifier) => resolveSpecifier(root, file, specifier));
+
+  const importers = (module: string) =>
+    sources
+      .filter((file) => importsOf(file, readFileSync(file, "utf8")).includes(module))
+      .map((file) => relative(root, file).replace(/\\/g, "/"))
+      .sort();
+
+  it("the matcher finds every import form, alias and relative (negative fixtures)", () => {
+    const fixture = join(root, "src", "lib", "jobs", "fixture.ts");
+    const cases = [
+      'import { explainFlow } from "@/lib/explain/flow";',
+      'import type { X } from "../explain/flow";',
+      'import "@/lib/explain/flow";',
+      'export { explainFlow } from "../explain/flow.ts";',
+      'export * from "@/lib/explain/flow";',
+      'const m = await import("@/lib/explain/flow");',
+      'const m = import( "../explain/flow" );',
+      'const m = require("../explain/flow");',
+      "const m = require('@/lib/explain/flow');",
+      'import {\n  explainFlow,\n} from "../explain/flow";',
+    ];
+    for (const text of cases) expect(importsOf(fixture, text)).toContain("src/lib/explain/flow");
+    expect(importsOf(fixture, 'import { x } from "@/lib/explain/flowing";')).not.toContain("src/lib/explain/flow");
+    expect(importsOf(fixture, 'import { x } from "zod";')).toEqual([null]);
+  });
+
+  it("src/lib/explain/flow.ts is imported only by view.ts; size.ts only by view.ts and data.ts (D-84)", () => {
+    expect(importers("src/lib/explain/flow")).toEqual(["src/server/flows/view.ts"]);
     // GET /api/flows computes the list size in data.ts (contract section 6); never worker code.
-    expect(importers("size")).toEqual(["src/server/flows/data.ts", "src/server/flows/view.ts"]);
+    expect(importers("src/lib/explain/size")).toEqual(["src/server/flows/data.ts", "src/server/flows/view.ts"]);
+  });
+
+  it("no file under src/lib/jobs/** or supabase/functions/** imports flow.ts or size.ts", () => {
+    const worker = sources.filter((file) => {
+      const rel = relative(root, file).replace(/\\/g, "/");
+      return rel.startsWith("src/lib/jobs/") || rel.startsWith("supabase/functions/");
+    });
+    expect(worker.length).toBeGreaterThan(0);
+    for (const file of worker) {
+      const resolved = importsOf(file, readFileSync(file, "utf8"));
+      expect(resolved).not.toContain("src/lib/explain/flow");
+      expect(resolved).not.toContain("src/lib/explain/size");
+    }
   });
 
   it("src/lib/explain/** imports nothing from src/server or next", () => {

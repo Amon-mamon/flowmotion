@@ -1,5 +1,5 @@
 import { ALLOWED_NODE_TYPES, CREDENTIAL_NAMES, isAllowedNodeType } from "@/lib/n8n-catalog/allowlist";
-import { scan } from "@/lib/security/secret-scanner";
+import { scanModelText } from "@/lib/analysis/model-text";
 import { SIGNAL_KINDS, type Signal } from "@/schemas/analysis";
 import {
   AUTOMATION_CATEGORIES,
@@ -245,12 +245,11 @@ export interface ParsedDrafts {
   droppedUnknownNodeTypes: number;
   /** Valid drafts dropped because more than MAX_DRAFTS survived (D-36 (a)); not in `dropped`. */
   droppedOverCap: number;
-  /** Kept drafts whose `how_it_works` was given but set to null (invalid or secret-bearing; D-74). */
+  /** Kept drafts whose how_it_works was set to null (counted after the MAX_DRAFTS cut; D-74, R3c-8). */
   howItWorksDropped: number;
+  /** Drafts dropped because `title`, `description` or `rationale` holds a secret (D-80); also in `dropped`. */
+  droppedSecret: number;
 }
-
-/** Scanner path for `how_it_works` strings (plain text, not a config file). */
-const HOW_IT_WORKS_SCAN_PATH = "how_it_works.txt";
 
 /** Exact enum value or "other" (D-74). */
 export function lenientCategory(value: unknown): AutomationCategory {
@@ -268,7 +267,8 @@ export function lenientSize(value: unknown): AutomationSize | null {
 
 /**
  * The strict `HowItWorks` schema, then the secret scanner over each of its
- * strings as written; any failure or any finding → null (D-74). Never throws
+ * strings as written, as code and as config text (`scanModelText`, D-80);
+ * any failure or any finding → null (D-74). Never throws
  * for bad input and never returns or logs the offending text.
  */
 export function lenientHowItWorks(value: unknown): HowItWorks | null {
@@ -277,7 +277,7 @@ export function lenientHowItWorks(value: unknown): HowItWorks | null {
   const raw = value as Record<string, unknown>;
   const strings: unknown[] = [raw.trigger, raw.benefit, ...(raw.steps as unknown[]), ...(raw.requirements as unknown[])];
   for (const text of strings) {
-    if (typeof text !== "string" || scan(HOW_IT_WORKS_SCAN_PATH, text).findings.length > 0) return null;
+    if (typeof text !== "string" || scanModelText(text)) return null;
   }
   return parsed.data;
 }
@@ -315,10 +315,10 @@ export function parseDrafts(text: string, sentPaths: readonly string[]): ParsedD
 
   const sent = new Set(sentPaths);
   const credentials = new Set<string>(CREDENTIAL_NAMES);
-  const drafts: RecommendationDraft[] = [];
+  const drafts: { draft: RecommendationDraft; howItWorksNulled: boolean }[] = [];
   let dropped = 0;
   let droppedUnknownNodeTypes = 0;
-  let howItWorksDropped = 0;
+  let droppedSecret = 0;
 
   for (const item of items) {
     if (typeof item !== "object" || item === null || Array.isArray(item)) {
@@ -333,6 +333,13 @@ export function parseDrafts(text: string, sentPaths: readonly string[]): ParsedD
     ) {
       dropped += 1;
       droppedUnknownNodeTypes += 1;
+      continue;
+    }
+    // D-80: a secret in the text shown on every card drops the whole draft
+    // (never masked). Runs before the schema and before the MAX_DRAFTS cut.
+    if ([record.title, record.description, record.rationale].some((text) => typeof text === "string" && scanModelText(text))) {
+      dropped += 1;
+      droppedSecret += 1;
       continue;
     }
     const candidate = {
@@ -360,22 +367,23 @@ export function parseDrafts(text: string, sentPaths: readonly string[]): ParsedD
       dropped += 1;
       continue;
     }
-    drafts.push(parsed.data);
     const gaveHowItWorks = record.how_it_works !== undefined && record.how_it_works !== null;
-    if (gaveHowItWorks && parsed.data.how_it_works === null) howItWorksDropped += 1;
+    drafts.push({ draft: parsed.data, howItWorksNulled: gaveHowItWorks && parsed.data.how_it_works === null });
   }
   // D-36 (a): keep the MAX_DRAFTS highest-confidence valid drafts. Array sort
   // is stable, so ties keep the model's order. Over-cap is never a failure.
   const kept =
     drafts.length > MAX_DRAFTS
-      ? [...drafts].sort((a, b) => b.confidence - a.confidence).slice(0, MAX_DRAFTS)
+      ? [...drafts].sort((a, b) => b.draft.confidence - a.draft.confidence).slice(0, MAX_DRAFTS)
       : drafts;
   return {
-    drafts: kept,
+    drafts: kept.map((item) => item.draft),
     dropped,
     droppedUnknownNodeTypes,
     droppedOverCap: drafts.length - kept.length,
-    howItWorksDropped,
+    // R3c-8: counted over the kept list, after the cut.
+    howItWorksDropped: kept.filter((item) => item.howItWorksNulled).length,
+    droppedSecret,
   };
 }
 

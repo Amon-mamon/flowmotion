@@ -151,9 +151,15 @@ export const flowExplanationSchema = z.object({
   /** Every non-trigger node once. */
   steps: z.array(flowStepExplanationSchema).max(39),
   effects: z.object({
+    /** Phase 3c review fixes (D-77). */
+    readsData: effectListSchema,
     sendsMessages: effectListSchema,
     writesData: effectListSchema,
     callsExternal: effectListSchema,
+    /** Phase 3c review fixes (D-77). */
+    repliesToCaller: effectListSchema,
+    /** True exactly when the trigger node's type is webhook (D-77). */
+    publicTrigger: z.boolean(),
   }),
   /** Credentials first, then placeholders, both in checklist order. */
   needs: z.array(flowNeedSchema).max(80),

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { placeholderRoles, textPreview } from "@/lib/explain/text";
+import { messagePreview, placeholderRoles } from "@/lib/explain/text";
 import { placeholderSchema, textSchema } from "@/lib/flowspec/values";
 
 import { defineProfile, one, unnamed } from "./types";
@@ -23,7 +23,7 @@ export const telegramProfile = defineProfile({
     additionalFields: {},
   }),
   explain: (params) => ({
-    text: `Sends the message ${textPreview(params.text)} to your Telegram chat ${params.chatId}.`,
+    text: `Sends the message ${messagePreview(params.text)} to your Telegram chat ${params.chatId}.`,
     effect: { kind: "sendsMessages", target: `Telegram chat ${params.chatId}` },
     placeholders: placeholderRoles([{ token: params.chatId, role: "The Telegram chat id" }], [params.text]),
   }),

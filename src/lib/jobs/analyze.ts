@@ -424,6 +424,7 @@ async function runAiCall(ctx: StepContext, model: AnalysisModel, callSignal: Abo
     droppedOverCap: drafts.droppedOverCap,
     droppedUnknownNodeTypes: drafts.droppedUnknownNodeTypes,
     howItWorksDropped: drafts.howItWorksDropped,
+    droppedSecret: drafts.droppedSecret,
   });
   return {
     kind: "next",

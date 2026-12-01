@@ -60,7 +60,11 @@ describe("sentences (exact text)", () => {
     [
       "respondToWebhook",
       { statusCode: 200, body: [{ name: "ok", value: true }, { name: "message", value: "Saved" }] },
-      { text: "Answers the caller with status 200 and the fields ok and message.", effect: null, placeholders: [] },
+      {
+        text: "Answers the caller with status 200 and the fields ok and message.",
+        effect: { kind: "repliesToCaller", target: "Status 200 with the fields ok and message" },
+        placeholders: [],
+      },
     ],
     [
       "if",
@@ -136,7 +140,7 @@ describe("sentences (exact text)", () => {
         jsonBody: [{ name: "status", value: "done" }, { name: "note", value: "x" }],
       },
       {
-        text: 'Sends a POST request to "/orders/{id}" on your API (YOUR_API_URL) with the query fields source and a JSON body with the fields status and note.',
+        text: 'Sends a POST request to "/orders/{id}" on your API (YOUR_API_URL) with the query fields source and a JSON body with the fields status and note. It uses the fields id.',
         effect: { kind: "callsExternal", target: "POST YOUR_API_URL/orders/{id}" },
         placeholders: [{ token: "YOUR_API_URL", role: "The base address of your API" }],
       },
@@ -145,7 +149,7 @@ describe("sentences (exact text)", () => {
       "emailSend",
       { from: "YOUR_SENDER_EMAIL", to: "YOUR_TEAM_EMAIL", subject: "New order {{ $json.id }}", text: "Body" },
       {
-        text: 'Sends an email from YOUR_SENDER_EMAIL to YOUR_TEAM_EMAIL with the subject "New order {id}".',
+        text: 'Sends an email from YOUR_SENDER_EMAIL to YOUR_TEAM_EMAIL with the subject "New order {id}" and the text "Body". It uses the fields id.',
         effect: { kind: "sendsMessages", target: "Email to YOUR_TEAM_EMAIL" },
         placeholders: [
           { token: "YOUR_SENDER_EMAIL", role: "The sender email address" },
@@ -157,7 +161,7 @@ describe("sentences (exact text)", () => {
       "slack",
       { channel: "YOUR_SLACK_CHANNEL", text: "New order {{ $json.id }}" },
       {
-        text: 'Posts the message "New order {id}" to your Slack channel YOUR_SLACK_CHANNEL.',
+        text: 'Posts the message "New order {id}" to your Slack channel YOUR_SLACK_CHANNEL. It uses the fields id.',
         effect: { kind: "sendsMessages", target: "Slack channel YOUR_SLACK_CHANNEL" },
         placeholders: [{ token: "YOUR_SLACK_CHANNEL", role: "The Slack channel to post in" }],
       },
@@ -184,7 +188,7 @@ describe("sentences (exact text)", () => {
       "gmail",
       { to: "YOUR_CUSTOMER_EMAIL", subject: "Welcome", message: "Hi" },
       {
-        text: 'Sends an email from your Gmail account to YOUR_CUSTOMER_EMAIL with the subject "Welcome".',
+        text: 'Sends an email from your Gmail account to YOUR_CUSTOMER_EMAIL with the subject "Welcome" and the message "Hi".',
         effect: { kind: "sendsMessages", target: "Gmail to YOUR_CUSTOMER_EMAIL" },
         placeholders: [{ token: "YOUR_CUSTOMER_EMAIL", role: "The recipient email address" }],
       },
@@ -193,7 +197,7 @@ describe("sentences (exact text)", () => {
       "googleSheets",
       { operation: "append", documentId: "YOUR_SHEET_ID", sheetName: "YOUR_SHEET_NAME", columns: [{ name: "email", value: "{{ $json.email }}" }] },
       {
-        text: "Adds a row with the columns email to the sheet YOUR_SHEET_NAME in your Google spreadsheet YOUR_SHEET_ID.",
+        text: "Adds a row with the columns email to the sheet YOUR_SHEET_NAME in your Google spreadsheet YOUR_SHEET_ID. It uses the fields email.",
         effect: { kind: "writesData", target: "Google Sheets YOUR_SHEET_ID / YOUR_SHEET_NAME" },
         placeholders: [
           { token: "YOUR_SHEET_ID", role: "The id of your Google spreadsheet" },
@@ -205,7 +209,7 @@ describe("sentences (exact text)", () => {
       "notion",
       { databaseId: "YOUR_NOTION_DATABASE", title: "{{ $json.subject }}" },
       {
-        text: 'Creates a page titled "{subject}" in your Notion database YOUR_NOTION_DATABASE.',
+        text: 'Creates a page titled "{subject}" in your Notion database YOUR_NOTION_DATABASE. It uses the fields subject.',
         effect: { kind: "writesData", target: "Notion database YOUR_NOTION_DATABASE" },
         placeholders: [{ token: "YOUR_NOTION_DATABASE", role: "The id of your Notion database" }],
       },
@@ -226,7 +230,7 @@ describe("sentences (exact text)", () => {
       "github",
       { owner: "YOUR_GITHUB_OWNER", repo: "YOUR_GITHUB_REPO", title: "Bug: {{ $json.title }}", body: "Details" },
       {
-        text: 'Opens an issue titled "Bug: {title}" in your GitHub repository YOUR_GITHUB_OWNER/YOUR_GITHUB_REPO.',
+        text: 'Opens an issue titled "Bug: {title}" with the body "Details" in your GitHub repository YOUR_GITHUB_OWNER/YOUR_GITHUB_REPO. It uses the fields title.',
         effect: { kind: "writesData", target: "GitHub issues in YOUR_GITHUB_OWNER/YOUR_GITHUB_REPO" },
         placeholders: [
           { token: "YOUR_GITHUB_OWNER", role: "The GitHub account or organization" },
@@ -238,7 +242,7 @@ describe("sentences (exact text)", () => {
       "postgres",
       { operation: "insert", table: "orders", columns: [{ name: "id", value: "{{ $json.id }}" }, { name: "total", value: 3 }] },
       {
-        text: "Inserts a row with the columns id and total into the Postgres table orders.",
+        text: "Inserts a row with the columns id and total into the Postgres table orders. It uses the fields id.",
         effect: { kind: "writesData", target: "Postgres table orders" },
         placeholders: [],
       },
@@ -246,7 +250,11 @@ describe("sentences (exact text)", () => {
     [
       "supabase",
       { operation: "select", table: "profiles", limit: 50 },
-      { text: "Reads up to 50 rows from the Supabase table profiles.", effect: null, placeholders: [] },
+      {
+        text: "Reads up to 50 rows from the Supabase table profiles.",
+        effect: { kind: "readsData", target: "Supabase table profiles" },
+        placeholders: [],
+      },
     ],
   ];
 
@@ -264,7 +272,11 @@ describe("variants", () => {
     expect(explain("webhook", { path: "x", method: "GET", respond: "respondNode" }).text).toBe(
       "Starts when a service sends a GET request to this flow's webhook URL (path x). A later step sends the answer.",
     );
-    expect(explain("respondToWebhook", { statusCode: 404, body: [] }).text).toBe("Answers the caller with status 404.");
+    expect(explain("respondToWebhook", { statusCode: 404, body: [] })).toEqual({
+      text: "Answers the caller with status 404.",
+      effect: { kind: "repliesToCaller", target: "Status 404" },
+      placeholders: [],
+    });
   });
 
   it("switch without fallback, set keeping fields, limit plural, removeDuplicates with fields", () => {
@@ -288,12 +300,20 @@ describe("variants", () => {
     expect(explain("wait", { seconds: 1 }).text).toBe("Waits 1 second before continuing.");
   });
 
-  it("googleSheets read and postgres select have no effect", () => {
-    expect(explain("googleSheets", { operation: "read", documentId: "YOUR_SHEET_ID", sheetName: "YOUR_TAB" })).toMatchObject({
+  it("googleSheets read, postgres select and supabase select read data (D-77)", () => {
+    expect(explain("googleSheets", { operation: "read", documentId: "YOUR_SHEET_ID", sheetName: "YOUR_TAB" })).toEqual({
       text: "Reads the rows of the sheet YOUR_TAB in your Google spreadsheet YOUR_SHEET_ID.",
-      effect: null,
+      effect: { kind: "readsData", target: "Google Sheets YOUR_SHEET_ID / YOUR_TAB" },
+      placeholders: [
+        { token: "YOUR_SHEET_ID", role: "The id of your Google spreadsheet" },
+        { token: "YOUR_TAB", role: "The sheet (tab) name" },
+      ],
     });
-    expect(explain("postgres", { operation: "select", table: "orders", limit: 10 }).effect).toBeNull();
+    expect(explain("postgres", { operation: "select", table: "orders", limit: 10 })).toEqual({
+      text: "Reads up to 10 rows from the Postgres table orders.",
+      effect: { kind: "readsData", target: "Postgres table orders" },
+      placeholders: [],
+    });
     expect(explain("supabase", { operation: "insert", table: "t", columns: [{ name: "a", value: 1 }] })).toMatchObject({
       text: "Inserts a row with the columns a into the Supabase table t.",
       effect: { kind: "writesData", target: "Supabase table t" },

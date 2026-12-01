@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { fieldList, placeholderRoles, textPreview, textPreviewBare } from "@/lib/explain/text";
+import { fieldList, joinList, placeholderRoles, textPreview, textPreviewBare } from "@/lib/explain/text";
 import { boundedText, pairSchema, placeholderSchema, uniqueNames, type Pair } from "@/lib/flowspec/values";
 
 import { asString, defineProfile, one, unnamed, type N8nParameters } from "./types";
@@ -116,11 +116,15 @@ export const httpRequestProfile = defineProfile({
     const query = params.query ?? [];
     const body = params.jsonBody ?? [];
     const headers = params.headers ?? [];
+    const clauses = [
+      ...(query.length > 0 ? [`the query fields ${fieldList(query.map((pair) => pair.name))}`] : []),
+      ...(headers.length > 0 ? [`the headers ${fieldList(headers.map((pair) => pair.name))}`] : []),
+      ...(body.length > 0 ? [`a JSON body with the fields ${fieldList(body.map((pair) => pair.name))}`] : []),
+    ];
     return {
       text:
         `Sends a ${params.method} request to ${textPreview(params.path)} on your API (${params.baseUrl})` +
-        (query.length > 0 ? ` with the query fields ${fieldList(query.map((pair) => pair.name))}` : "") +
-        (body.length > 0 ? ` and a JSON body with the fields ${fieldList(body.map((pair) => pair.name))}` : "") +
+        (clauses.length > 0 ? ` with ${joinList(clauses, clauses.length)}` : "") +
         ".",
       effect: { kind: "callsExternal", target: `${params.method} ${params.baseUrl}${textPreviewBare(params.path)}` },
       placeholders: placeholderRoles(

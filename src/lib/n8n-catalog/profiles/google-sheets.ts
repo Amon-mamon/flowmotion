@@ -50,7 +50,7 @@ export const googleSheetsProfile = defineProfile({
     if (params.operation === "read") {
       return {
         text: `Reads the rows of the sheet ${params.sheetName} in your Google spreadsheet ${params.documentId}.`,
-        effect: null,
+        effect: { kind: "readsData", target: `Google Sheets ${params.documentId} / ${params.sheetName}` },
         placeholders: placeholderRoles(fields),
       };
     }

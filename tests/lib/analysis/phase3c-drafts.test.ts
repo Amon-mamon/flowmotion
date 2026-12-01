@@ -91,6 +91,69 @@ describe("parseDrafts: category, size_estimate, how_it_works", () => {
   });
 });
 
+/**
+ * A value only the config (unquoted NAME=VALUE) detectors catch: 20+
+ * characters, high entropy, no provider prefix. Built at runtime.
+ */
+const CONFIG_ONLY = ["Xk9v", "Q2mL", "7pR4", "tY8w", "Zb3N", "c6Hd"].join("");
+
+describe("scanModelText (Phase 3c review fixes B4, D-80)", () => {
+  it("catches a config-only value inside a sentence; the code scan alone does not", async () => {
+    const { scan } = await import("@/lib/security/secret-scanner");
+    const { scanModelText } = await import("@/lib/analysis/model-text");
+    const text = `Set STRIPE_SECRET=${CONFIG_ONLY} in n8n`;
+    expect(scan("model-text.txt", text).findings).toHaveLength(0);
+    expect(scanModelText(text)).toBe(true);
+    expect(scanModelText(`Set STRIPE_SECRET: ${CONFIG_ONLY} in n8n`)).toBe(true);
+    expect(scanModelText(`An API key such as ${PLANTED}`)).toBe(true);
+    expect(scanModelText("Set the timer: every day at 9")).toBe(false);
+    expect(scanModelText("Post the order total to Slack.")).toBe(false);
+  });
+});
+
+describe("parseDrafts: secrets in model text (B4, D-80) and the howItWorksDropped count (B7, R3c-8)", () => {
+  it("a how_it_works step with a config-only secret → how_it_works null, draft kept", () => {
+    const result = parse(draft({ how_it_works: { ...how, steps: [`Set STRIPE_SECRET=${CONFIG_ONLY} in n8n`, ...how.steps.slice(1)] } }));
+    expect(result.drafts).toHaveLength(1);
+    expect(result.drafts[0]?.how_it_works).toBeNull();
+    expect(result.howItWorksDropped).toBe(1);
+    expect(JSON.stringify(result)).not.toContain(CONFIG_ONLY);
+  });
+
+  it.each(["title", "description", "rationale"])("the same text in %s → the whole draft dropped (droppedSecret 1)", (field) => {
+    const text = field === "title" ? `STRIPE_SECRET=${CONFIG_ONLY}` : `Set STRIPE_SECRET=${CONFIG_ONLY} in n8n`;
+    const result = parse(draft({ [field]: text, how_it_works: how }), draft({ title: "Clean draft here", how_it_works: how }));
+    expect(result.drafts).toHaveLength(1);
+    expect(result.drafts[0]?.title).toBe("Clean draft here");
+    expect(result).toMatchObject({ dropped: 1, droppedSecret: 1, howItWorksDropped: 0 });
+    expect(JSON.stringify(result)).not.toContain(CONFIG_ONLY);
+  });
+
+  it("a clean draft is kept with droppedSecret 0", () => {
+    expect(parse(draft({ how_it_works: how }))).toMatchObject({ dropped: 0, droppedSecret: 0 });
+  });
+
+  it("the secret scan runs before the MAX_DRAFTS cut", () => {
+    const items = [
+      draft({ confidence: 0.99, description: `Set STRIPE_SECRET=${CONFIG_ONLY} in n8n` }),
+      ...Array.from({ length: 8 }, (_, i) => draft({ title: `Clean draft ${i}`, confidence: 0.5 })),
+    ];
+    const result = parse(...items);
+    expect(result.drafts).toHaveLength(8);
+    expect(result).toMatchObject({ droppedSecret: 1, droppedOverCap: 0 });
+  });
+
+  it("9 valid drafts, the dropped-over-cap one had a broken how_it_works → howItWorksDropped 0, droppedOverCap 1", () => {
+    const items = [
+      ...Array.from({ length: 8 }, (_, i) => draft({ title: `Kept draft ${i}`, confidence: 0.9, how_it_works: how })),
+      draft({ title: "Lowest draft", confidence: 0.1, how_it_works: { ...how, steps: ["https://evil.example"] } }),
+    ];
+    const result = parse(...items);
+    expect(result.drafts.map((item) => item.title)).not.toContain("Lowest draft");
+    expect(result).toMatchObject({ howItWorksDropped: 0, droppedOverCap: 1 });
+  });
+});
+
 describe("analysis prompt (Phase 3c)", () => {
   const { prompt } = buildAnalysisPrompt([], []);
 

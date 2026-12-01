@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { placeholderRoles, textPreview } from "@/lib/explain/text";
+import { messagePreview, placeholderRoles } from "@/lib/explain/text";
 import { textSchema } from "@/lib/flowspec/values";
 
 import { defineProfile, one, unnamed } from "./types";
@@ -22,7 +22,7 @@ export const discordProfile = defineProfile({
     options: {},
   }),
   explain: (params) => ({
-    text: `Posts the message ${textPreview(params.text)} to the channel of your Discord webhook.`,
+    text: `Posts the message ${messagePreview(params.text)} to the channel of your Discord webhook.`,
     effect: { kind: "sendsMessages", target: "Discord channel of your webhook" },
     placeholders: placeholderRoles([], [params.text]),
   }),

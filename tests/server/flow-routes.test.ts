@@ -46,6 +46,7 @@ const state = vi.hoisted(() => ({
   selects: [] as { table: string; columns: string }[],
   forceValidatorOk: false,
   explainThrows: false,
+  explainInvalid: false,
 }));
 
 const m = vi.hoisted(() => ({
@@ -108,7 +109,9 @@ vi.mock("@/lib/explain/flow", async (importOriginal) => {
   return {
     explainFlow: (...args: Parameters<typeof real.explainFlow>) => {
       if (state.explainThrows) throw new Error("explain failed");
-      return real.explainFlow(...args);
+      const built = real.explainFlow(...args);
+      // Forced schema failure (R3c / S3c-3): a summary over the 1,000 cap.
+      return state.explainInvalid ? { ...built, summary: "x".repeat(1001) } : built;
     },
   };
 });
@@ -266,6 +269,7 @@ beforeEach(() => {
   state.selects = [];
   state.forceValidatorOk = false;
   state.explainThrows = false;
+  state.explainInvalid = false;
   seed();
   m.getUser.mockResolvedValue({ data: { user: { id: USER_A, email: "a@example.com" } }, error: null });
   m.insertGenerateJobs.mockImplementation(async () => {
@@ -742,6 +746,12 @@ describe("Phase 3c read paths (contract section 11 'Phase 3c' items 7-8)", () =>
     expect(byId.get("f5000000-0000-4000-8000-000000000003")).toMatchObject({ size: null });
     expect(byId.get("f5000000-0000-4000-8000-000000000004")).toMatchObject({ category: "other" });
     expect(byId.get("f5000000-0000-4000-8000-000000000005")).toMatchObject({ size: null });
+    // R3c-9: only the ready flow whose stored spec fails to parse is logged, by id only.
+    expect(m.logInfo).toHaveBeenCalledWith("flows.list", {
+      flowId: "f5000000-0000-4000-8000-000000000005",
+      code: "STORED_FLOW_UNREADABLE",
+    });
+    expect(m.logInfo.mock.calls.filter(([scope]) => scope === "flows.list")).toHaveLength(1);
     // Same four queries as before Phase 3c: flows, recommendations, analyses, projects.
     expect(state.order.filter((step) => step.startsWith("select:"))).toEqual([
       "select:flows",
@@ -769,6 +779,14 @@ describe("Phase 3c read paths (contract section 11 'Phase 3c' items 7-8)", () =>
   it("an explanation that throws → the unreadable fallback (nodes, edges, checklist, size, explanation empty)", async () => {
     state.tables.flows = [flow(FLOW_READY)];
     state.explainThrows = true;
+    const detail = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_READY}`), ctx(FLOW_READY)))).data);
+    expect(detail).toMatchObject({ status: "ready", nodes: [], edges: [], checklist: null, size: null, explanation: null });
+    expect(m.logInfo).toHaveBeenCalledWith("flows.view", { flowId: FLOW_READY, code: "STORED_FLOW_UNREADABLE" });
+  });
+
+  it("an explanation that fails flowExplanationSchema → the unreadable fallback and the log line (D-78)", async () => {
+    state.tables.flows = [flow(FLOW_READY)];
+    state.explainInvalid = true;
     const detail = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_READY}`), ctx(FLOW_READY)))).data);
     expect(detail).toMatchObject({ status: "ready", nodes: [], edges: [], checklist: null, size: null, explanation: null });
     expect(m.logInfo).toHaveBeenCalledWith("flows.view", { flowId: FLOW_READY, code: "STORED_FLOW_UNREADABLE" });

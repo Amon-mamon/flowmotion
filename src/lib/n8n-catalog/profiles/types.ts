@@ -1,5 +1,6 @@
 import type { z } from "zod";
 
+import { capText, paramRefs, refList } from "@/lib/explain/text";
 import type { AllowedNodeType, CredentialName } from "@/lib/n8n-catalog/allowlist";
 import { NODE_TYPE_PREFIX } from "@/lib/n8n-catalog/allowlist";
 import type { Value } from "@/lib/flowspec/values";
@@ -18,7 +19,7 @@ import type { JsonValue } from "@/schemas/flow";
 export type N8nParameters = Record<string, JsonValue>;
 
 /** What a node does outside n8n (D-75). */
-export type NodeEffectKind = "sendsMessages" | "writesData" | "callsExternal";
+export type NodeEffectKind = "readsData" | "sendsMessages" | "writesData" | "callsExternal" | "repliesToCaller";
 
 /**
  * Plain-language explanation of one node (docs/node-catalog.md
@@ -75,17 +76,26 @@ export interface NodeProfile {
 export const EXPLAIN_TEXT_MAX = 1000;
 export const EFFECT_TARGET_MAX = 200;
 
-function cap(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
+/** Effect kinds whose node sentence gets the fields clause (D-81). */
+const FIELDS_CLAUSE_KINDS: ReadonlySet<NodeEffectKind> = new Set(["sendsMessages", "writesData", "callsExternal"]);
 
-function capExplanation(explanation: NodeExplanation): NodeExplanation {
+/**
+ * Adds the fields clause (D-81: " It uses the fields <LF(refs)>." for a node
+ * that sends, writes or calls, refs taken from the full params, never a
+ * preview), then applies the caps (D-78) to the whole sentence and target.
+ */
+function finishExplanation(explanation: NodeExplanation, params: unknown): NodeExplanation {
+  let text = explanation.text;
+  if (explanation.effect !== null && FIELDS_CLAUSE_KINDS.has(explanation.effect.kind)) {
+    const refs = paramRefs(params);
+    if (refs.length > 0) text += ` It uses the fields ${refList(refs)}.`;
+  }
   return {
-    text: cap(explanation.text, EXPLAIN_TEXT_MAX),
+    text: capText(text, EXPLAIN_TEXT_MAX),
     effect:
       explanation.effect === null
         ? null
-        : { kind: explanation.effect.kind, target: cap(explanation.effect.target, EFFECT_TARGET_MAX) },
+        : { kind: explanation.effect.kind, target: capText(explanation.effect.target, EFFECT_TARGET_MAX) },
     placeholders: explanation.placeholders,
   };
 }
@@ -102,7 +112,10 @@ export function defineProfile<P>(definition: NodeProfileDefinition<P>): NodeProf
     credential: definition.credential,
     paramsSchema: definition.paramsSchema,
     toParameters: (params) => definition.toParameters(definition.paramsSchema.parse(params)),
-    explain: (params) => capExplanation(definition.explain(definition.paramsSchema.parse(params))),
+    explain: (params) => {
+      const parsed = definition.paramsSchema.parse(params);
+      return finishExplanation(definition.explain(parsed), parsed);
+    },
     promptReference: definition.promptReference,
   };
 }

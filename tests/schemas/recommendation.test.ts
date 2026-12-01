@@ -90,6 +90,28 @@ describe("HowItWorks (contract section 6)", () => {
     expect(howItWorksSchema.safeParse({ ...how, steps: ["Read {{ $json.x }} now", ...how.steps.slice(1)] }).success).toBe(false);
     expect(howItWorksSchema.safeParse({ ...how, benefit: "Saves time; a = b is fine here." }).success).toBe(true);
   });
+
+  // Phase 3c review fixes B3 (S3c-4, D-79): no link, host, or invisible / bidi character.
+  it.each([
+    ["https://x", "Open https://x to start"],
+    ["HTTP://x", "Open HTTP://x to start"],
+    ["www.example", "Visit www.example for setup"],
+    ["slack-setup.example.com", "Finish setup at slack-setup.example.com today"],
+    ["help@acme.io", "Write to help@acme.io for access"],
+    ["C:\\x", "Copy the file to C:\\x first"],
+    ["U+200B", "Zero\u200Bwidth space here"],
+    ["U+202E", "Right\u202Eto left override"],
+    ["U+2066", "Left\u2066to right isolate"],
+    ["U+2028", "Line\u2028separator here"],
+    ["U+FEFF", "Byte\uFEFForder mark here"],
+    ["leading U+FEFF (before trim)", "\uFEFFByte order mark first"],
+  ])("rejects %s", (_name, text) => {
+    expect(howItWorksSchema.safeParse({ ...how, steps: [text, ...how.steps.slice(1)] }).success).toBe(false);
+  });
+
+  it.each(["Uses Next.js and Node.js", "Sends a summary at 9.30 every day"])("accepts %s", (text) => {
+    expect(howItWorksSchema.safeParse({ ...how, steps: [text, ...how.steps.slice(1)] }).success).toBe(true);
+  });
 });
 
 describe("RecommendationDraft Phase 3c fields (contract section 7, D-74)", () => {

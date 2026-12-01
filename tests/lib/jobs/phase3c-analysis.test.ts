@@ -111,6 +111,36 @@ describe("analysis with Phase 3c fields", () => {
   });
 });
 
+describe("secret in title / description / rationale (Phase 3c review fixes B4, D-80)", () => {
+  /** Only the config (unquoted NAME=VALUE) detectors catch this; built at runtime. */
+  const CONFIG_ONLY = ["Xk9v", "Q2mL", "7pR4", "tY8w", "Zb3N", "c6Hd"].join("");
+
+  it("the draft is dropped, droppedSecret counted, the value absent from rows, state and logs", async () => {
+    const probe = setup(createFakeModel());
+    await drain(probe.deps);
+    const count = probe.db.recommendations.length;
+    expect(count).toBeGreaterThan(1);
+
+    const model = createFakeModel();
+    const original = model.analyze.bind(model);
+    model.analyze = async (input) => {
+      const drafts = deriveDrafts(input.prompt).map((item, index) =>
+        index === 0 ? { ...(item as Record<string, unknown>), description: `Set STRIPE_SECRET=${CONFIG_ONLY} in n8n` } : item,
+      );
+      const output = await original(input);
+      return { ...output, text: JSON.stringify(drafts) };
+    };
+    const { db, deps, logs } = setup(model);
+    await drain(deps);
+    expect(db.analysis.status).toBe("done");
+    expect(db.recommendations).toHaveLength(count - 1);
+    expect(JSON.stringify(db.recommendations)).not.toContain(CONFIG_ONLY);
+    for (const written of db.stateWrites) expect(written).not.toContain(CONFIG_ONLY);
+    expect(JSON.stringify(logs)).not.toContain(CONFIG_ONLY);
+    expect(logs.find((entry) => entry.event === "analysis.drafts")?.fields).toMatchObject({ droppedSecret: 1 });
+  });
+});
+
 describe("generation input carries category and how_it_works (contract section 11 'Phase 3c' item 4)", () => {
   const how = {
     trigger: "Starts when a new order arrives.",

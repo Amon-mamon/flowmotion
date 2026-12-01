@@ -59,7 +59,14 @@ const detail: FlowDetail = {
     summary: "When a webhook is called, this flow posts a message to Slack.",
     trigger: { nodeKey: "start", title: "Start", text: "Starts when your app calls the webhook." },
     steps: [{ position: 1, nodeKey: "next", title: "Notify", text: "Posts a message to YOUR_SLACK_CHANNEL." }],
-    effects: { sendsMessages: ["Slack: YOUR_SLACK_CHANNEL"], writesData: [], callsExternal: [] },
+    effects: {
+      readsData: [],
+      sendsMessages: ["Slack: YOUR_SLACK_CHANNEL"],
+      writesData: [],
+      callsExternal: [],
+      repliesToCaller: [],
+      publicTrigger: true,
+    },
     needs: [{ kind: "credential", label: "Slack", detail: "A Slack account connected in n8n." }],
   },
 };

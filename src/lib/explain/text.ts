@@ -9,7 +9,26 @@ import type { Condition, ConditionOp } from "@/lib/flowspec/values";
  */
 
 export const PREVIEW_MAX = 80;
+/** Message preview length of `TM(x)` (D-81). */
+export const MESSAGE_PREVIEW_MAX = 300;
 export const LIST_MAX = 5;
+/** List length of `LF(refs)` (D-81). */
+export const REF_LIST_MAX = 10;
+/** Each listed name, path or reference is shortened to this length (D-78). */
+export const LIST_ITEM_MAX = 60;
+
+/**
+ * `capText(s, n)` (D-78): `s` when it has at most n UTF-16 units; else the
+ * first n − 1 units, minus a final unpaired high surrogate, plus "…". The
+ * result never exceeds n units and never ends in a lone surrogate.
+ */
+export function capText(s: string, n: number): string {
+  if (s.length <= n) return s;
+  let cut = s.slice(0, Math.max(0, n - 1));
+  const last = cut.charCodeAt(cut.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1);
+  return `${cut}…`;
+}
 
 /** Role of a `YOUR_…` token found inside a `Text`. */
 export const TEXT_PLACEHOLDER_ROLE = "A value used in the text of this step";
@@ -94,6 +113,13 @@ class Reader {
     return match[0];
   }
 
+  /** One operand, and whether it is a reference (`$json…` or `$node[…]…`). */
+  refOperand(): { text: string; isRef: boolean } | null {
+    const isRef = this.source.startsWith("$json", this.pos) || this.source.startsWith("$node[", this.pos);
+    const text = this.operand();
+    return text === null ? null : { text, isRef };
+  }
+
   comparator(): string | null {
     for (const op of ["==", "!=", ">=", "<=", ">", "<"]) if (this.take(op)) return op;
     return null;
@@ -118,6 +144,58 @@ export function summarizeExpression(inner: string): string {
   return `${left} ${op} ${right}`;
 }
 
+/** The references inside one expression (both sides of a comparison count). */
+function expressionRefs(inner: string): string[] {
+  const reader = new Reader(inner);
+  const out: string[] = [];
+  reader.spaces();
+  const left = reader.refOperand();
+  if (left === null) return out;
+  if (left.isRef) out.push(left.text);
+  reader.spaces();
+  if (reader.pos >= inner.length || reader.comparator() === null) return out;
+  reader.spaces();
+  const right = reader.refOperand();
+  if (right !== null && right.isRef) out.push(right.text);
+  return out;
+}
+
+function collectStrings(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, out);
+  } else if (value !== null && typeof value === "object") {
+    for (const item of Object.values(value)) collectStrings(item, out);
+  }
+}
+
+/**
+ * `refs(node)` (D-81): every distinct reference inside a `{{ … }}` in any
+ * string of the node's params (params in key order, arrays in order), from
+ * the full text, never a preview; in first-appearance order.
+ */
+export function paramRefs(params: unknown): string[] {
+  const strings: string[] = [];
+  collectStrings(params, strings);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const text of strings) {
+    if (!text.includes("{{")) continue;
+    const parsed = parseTemplate(text);
+    if (!parsed.ok) continue;
+    for (const segment of parsed.segments) {
+      if (segment.kind !== "expression") continue;
+      for (const ref of expressionRefs(segment.text.slice(2, -2))) {
+        if (seen.has(ref)) continue;
+        seen.add(ref);
+        out.push(ref);
+      }
+    }
+  }
+  return out;
+}
+
 /** Replaces each `{{ … }}` with `{summary}`; never leaves a `{{` behind. */
 function summarizeTemplate(text: string): string {
   const parsed = parseTemplate(text);
@@ -129,11 +207,11 @@ function summarizeTemplate(text: string): string {
     .join("");
 }
 
-/** Collapse whitespace, trim, cut to 80 characters with "…". */
-function shorten(text: string): string {
+/** Collapse whitespace, trim, cut to `max` characters with "…". */
+function shorten(text: string, max: number = PREVIEW_MAX): string {
   // Defence in depth: a preview never holds "{{" (it is never an n8n expression).
   const collapsed = text.replace(/\s+/g, " ").trim().replace(/\{\{/g, "{ {");
-  return collapsed.length > PREVIEW_MAX ? `${collapsed.slice(0, PREVIEW_MAX - 1)}…` : collapsed;
+  return capText(collapsed, max);
 }
 
 /**
@@ -146,20 +224,42 @@ export function textPreview(value: string | number | boolean): string {
   return `"${shorten(summarizeTemplate(value))}"`;
 }
 
+/** `TM(x)` (D-81): as `T(x)` but cut at 300 characters. For message, email and issue bodies. */
+export function messagePreview(value: string | number | boolean): string {
+  if (typeof value !== "string") return String(value);
+  return `"${shorten(summarizeTemplate(value), MESSAGE_PREVIEW_MAX)}"`;
+}
+
 /** `T(x)` without the surrounding quotes (effect targets). */
 export function textPreviewBare(value: string | number | boolean): string {
   if (typeof value !== "string") return String(value);
   return shorten(summarizeTemplate(value));
 }
 
-/** `L(list)`: "a", "a and b", "a, b and c"; more than 5 → first 5 then " and <n> more". */
-export function fieldList(items: readonly string[]): string {
+/** Joins items with ", " and " and " before the last; more than `max` → the first `max`, then " and <n> more". */
+export function joinList(items: readonly string[], max: number = LIST_MAX): string {
   if (items.length === 0) return "";
   if (items.length === 1) return items[0] ?? "";
-  if (items.length > LIST_MAX) {
-    return `${items.slice(0, LIST_MAX).join(", ")} and ${items.length - LIST_MAX} more`;
+  if (items.length > max) {
+    return `${items.slice(0, max).join(", ")} and ${items.length - max} more`;
   }
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1] ?? ""}`;
+}
+
+/**
+ * `L(list)`: "a", "a and b", "a, b and c"; more than 5 → first 5 then
+ * " and <n> more". Each name or path longer than 60 is shortened (D-78).
+ */
+export function fieldList(items: readonly string[]): string {
+  return joinList(items.map((item) => capText(item, LIST_ITEM_MAX)));
+}
+
+/** `LF(refs)` (D-81): like `L` but up to 10, then " and <n> more"; each item shortened to 60. */
+export function refList(items: readonly string[]): string {
+  return joinList(
+    items.map((item) => capText(item, LIST_ITEM_MAX)),
+    REF_LIST_MAX,
+  );
 }
 
 const OP_WORDS: Readonly<Record<ConditionOp, string>> = {

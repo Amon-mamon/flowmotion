@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { placeholderRoles, textPreview } from "@/lib/explain/text";
+import { messagePreview, placeholderRoles, textPreview } from "@/lib/explain/text";
 import { placeholderSchema, textSchema } from "@/lib/flowspec/values";
 
 import { defineProfile, one, unnamed } from "./types";
@@ -30,7 +30,7 @@ export const emailSendProfile = defineProfile({
     options: {},
   }),
   explain: (params) => ({
-    text: `Sends an email from ${params.from} to ${params.to} with the subject ${textPreview(params.subject)}.`,
+    text: `Sends an email from ${params.from} to ${params.to} with the subject ${textPreview(params.subject)} and the text ${messagePreview(params.text)}.`,
     effect: { kind: "sendsMessages", target: `Email to ${params.to}` },
     placeholders: placeholderRoles(
       [

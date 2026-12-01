@@ -267,6 +267,7 @@ describe("parseDrafts (model output Zod validation)", () => {
       droppedUnknownNodeTypes: 0,
       droppedOverCap: 0,
       howItWorksDropped: 0,
+      droppedSecret: 0,
     });
   });
 
