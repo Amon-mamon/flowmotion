@@ -8,17 +8,24 @@ import {
   WebhookIcon,
   type LucideIcon,
 } from "lucide-react";
+import { useState } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
 import { Badge } from "@/components/ui/badge";
 import { COPY, TRIGGER_LABEL, recommendationsFoundText } from "@/features/analysis/copy";
+import { HowItWorksDisclosure } from "@/features/analysis/components/how-it-works";
 import { ListSkeleton } from "@/features/analysis/components/section-states";
 import { RiskBadge } from "@/features/analysis/components/risk-badge";
 import { useRecommendations } from "@/features/analysis/queries";
 import type { Recommendation, TriggerKind } from "@/features/analysis/schemas";
+import { CategoryBadge } from "@/features/automation/components/category-badge";
+import { CategoryFilter, type CategorySelection } from "@/features/automation/components/category-filter";
+import { SizeBadge } from "@/features/automation/components/size-badge";
+import { CATEGORY_DESCRIPTION, CATEGORY_LABEL, SIZE_LEGEND } from "@/features/automation/copy";
 import { RecommendationAction } from "@/features/flows/components/recommendation-action";
 import { FLOW_COPY } from "@/features/flows/copy";
+import { AUTOMATION_CATEGORIES, type AutomationCategory } from "@/schemas/recommendation";
 
 const TRIGGER_ICON: Readonly<Record<TriggerKind, LucideIcon>> = {
   webhook: WebhookIcon,
@@ -44,9 +51,15 @@ function RecommendationCard({
       data-recommendation={rec.id}
       className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
     >
+      <div className="flex flex-wrap items-center gap-2">
+        <CategoryBadge category={rec.category} />
+        {rec.sizeEstimate ? <SizeBadge size={rec.sizeEstimate} /> : null}
+      </div>
+
       <div className="flex min-w-0 flex-col gap-1">
         <h3 className="text-base leading-snug font-medium">{rec.title}</h3>
         <p className="text-sm text-muted-foreground">{rec.description}</p>
+        {rec.howItWorks ? <HowItWorksDisclosure howItWorks={rec.howItWorks} /> : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -116,6 +129,8 @@ export function RecommendationsList({
   projectId: string;
   analysisCommitSha: string | null;
 }) {
+  const [selected, setSelected] = useState<CategorySelection>("all");
+
   if (recommendations.length === 0) {
     return (
       <EmptyState
@@ -126,18 +141,59 @@ export function RecommendationsList({
     );
   }
 
+  // One group per non-empty category, in AUTOMATION_CATEGORIES display order.
+  const groups = AUTOMATION_CATEGORIES.map((category: AutomationCategory) => ({
+    category,
+    recommendations: recommendations.filter((rec) => rec.category === category),
+  })).filter((group) => group.recommendations.length > 0);
+
+  const shown = selected === "all" ? groups : groups.filter((group) => group.category === selected);
+  const hasSize = recommendations.some((rec) => rec.sizeEstimate !== null);
+
   return (
     <div className="flex flex-col gap-4">
-      <ul className="flex flex-col gap-3">
-        {recommendations.map((rec) => (
-          <RecommendationCard
-            key={rec.id}
-            recommendation={rec}
-            projectId={projectId}
-            analysisCommitSha={analysisCommitSha}
-          />
+      <CategoryFilter
+        categories={groups.map((group) => ({
+          category: group.category,
+          count: group.recommendations.length,
+        }))}
+        selected={selected}
+        onSelect={setSelected}
+      />
+      {hasSize ? (
+        <p className="text-sm text-muted-foreground" data-testid="size-legend">
+          {SIZE_LEGEND}
+        </p>
+      ) : null}
+
+      <div className="flex flex-col gap-6">
+        {shown.map((group) => (
+          <section
+            key={group.category}
+            data-category-group={group.category}
+            aria-labelledby={`recommendation-group-${group.category}`}
+            className="flex flex-col gap-2"
+          >
+            <div className="flex flex-col gap-1">
+              <h3 id={`recommendation-group-${group.category}`} className="text-base font-semibold">
+                {CATEGORY_LABEL[group.category]}
+              </h3>
+              <p className="text-sm text-muted-foreground">{CATEGORY_DESCRIPTION[group.category]}</p>
+            </div>
+            <ul className="flex flex-col gap-3">
+              {group.recommendations.map((rec) => (
+                <RecommendationCard
+                  key={rec.id}
+                  recommendation={rec}
+                  projectId={projectId}
+                  analysisCommitSha={analysisCommitSha}
+                />
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
+
       <p className="text-sm text-muted-foreground" data-testid="generate-helper">
         {FLOW_COPY.generateHelper}
       </p>

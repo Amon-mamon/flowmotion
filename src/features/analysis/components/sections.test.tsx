@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -18,6 +18,7 @@ import { RiskBadge } from "@/features/analysis/components/risk-badge";
 import { SeverityBadge } from "@/features/analysis/components/severity-badge";
 import { SignalsList } from "@/features/analysis/components/signals-list";
 import { COPY, SKIPPED_LABEL } from "@/features/analysis/copy";
+import { SIZE_LEGEND } from "@/features/automation/copy";
 import {
   doneAnalysis,
   doneFindings,
@@ -227,8 +228,8 @@ describe("RecommendationsList", () => {
     renderWithQuery(
       <RecommendationsList
         recommendations={[
-          { ...doneRecommendations[0]!, status: "selected", flowId },
-          { ...doneRecommendations[1]!, status: "generated", flowId },
+          { ...doneRecommendations[0]!, status: "selected", flowId, howItWorks: null },
+          { ...doneRecommendations[1]!, status: "generated", flowId, howItWorks: null },
         ]}
         {...listProps}
       />,
@@ -237,7 +238,10 @@ describe("RecommendationsList", () => {
     expect(screen.getByRole("link", { name: "View progress" })).toHaveAttribute("href", `/flows/${flowId}`);
     expect(screen.getByText("Flow ready")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open flow" })).toHaveAttribute("href", `/flows/${flowId}`);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    // Only the filter chips are buttons on the page; the cards have no action button.
+    for (const card of document.querySelectorAll("[data-recommendation]")) {
+      expect(within(card as HTMLElement).queryByRole("button")).not.toBeInTheDocument();
+    }
   });
 
   it("keeps model text literal", () => {
@@ -255,6 +259,164 @@ describe("RecommendationsList", () => {
   it("empty state", () => {
     renderWithQuery(<RecommendationsList recommendations={[]} {...listProps} />);
     expect(screen.getByText("No automations found")).toBeInTheDocument();
+  });
+});
+
+describe("RecommendationsList Phase 3c: categories, sizes, filters", () => {
+  const groupNames = () =>
+    [...document.querySelectorAll("[data-category-group]")].map((group) =>
+      group.getAttribute("data-category-group"),
+    );
+  const filterChips = () =>
+    within(screen.getByRole("group", { name: "Filter recommendations by category" })).getAllByRole("button");
+  const cardFor = (id: string) => document.querySelector(`[data-recommendation="${id}"]`) as HTMLElement;
+
+  it("renders filter chips with exact counts and hides categories with no cards", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    expect(filterChips().map((chip) => chip.textContent)).toEqual([
+      "All (6)",
+      "Reminders (1)",
+      "Notifications and alerts (1)",
+      "Reports and summaries (1)",
+      "Data sync (1)",
+      "Monitoring and errors (1)",
+      "Other (1)",
+    ]);
+    expect(screen.queryByRole("button", { name: "Customer emails and onboarding (0)" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Approvals and workflows (0)" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Integrations and webhooks (0)" })).toBeNull();
+    const all = screen.getByRole("button", { name: "All (6)" });
+    expect(all).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Reminders (1)" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("selecting a chip filters to that category and All restores every group", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    expect(groupNames()).toHaveLength(6);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reminders (1)" }));
+    expect(groupNames()).toEqual(["reminders"]);
+    expect(document.querySelectorAll("[data-recommendation]")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Reminders (1)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "All (6)" })).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: "All (6)" }));
+    expect(groupNames()).toHaveLength(6);
+    expect(document.querySelectorAll("[data-recommendation]")).toHaveLength(6);
+  });
+
+  it("groups cards in AUTOMATION_CATEGORIES display order with heading and description", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    expect(groupNames()).toEqual([
+      "reminders",
+      "notifications",
+      "reports",
+      "data_sync",
+      "monitoring",
+      "other",
+    ]);
+    const reminders = document.querySelector('[data-category-group="reminders"]') as HTMLElement;
+    expect(within(reminders).getByRole("heading", { name: "Reminders" })).toBeInTheDocument();
+    expect(
+      within(reminders).getByText("Nudges sent at the right time, such as due dates, renewals, and follow-ups."),
+    ).toBeInTheDocument();
+    const reports = document.querySelector('[data-category-group="reports"]') as HTMLElement;
+    expect(within(reports).getByRole("heading", { name: "Reports and summaries" })).toBeInTheDocument();
+    expect(
+      within(reports).getByText("Scheduled digests and summaries of activity or data."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the size legend once above the groups", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    expect(screen.getByTestId("size-legend").textContent).toBe(SIZE_LEGEND);
+  });
+
+  it("card badges: category badge, and size badge only when sizeEstimate is set", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    const quick = cardFor(doneRecommendations[0]!.id);
+    expect(quick.querySelector("[data-category=notifications]")).not.toBeNull();
+    expect(quick.querySelector("[data-size=quick]")).not.toBeNull();
+    expect(within(quick).getByText("Notifications and alerts")).toBeInTheDocument();
+    expect(within(quick).getByText("Quick")).toBeInTheDocument();
+
+    const legacy = cardFor(doneRecommendations[5]!.id);
+    expect(legacy.querySelector("[data-size]")).toBeNull();
+  });
+
+  it("legacy card (other, no size, no howItWorks) keeps its description and has no disclosure", () => {
+    const legacy = doneRecommendations[5]!;
+    renderWithQuery(<RecommendationsList recommendations={[legacy]} {...listProps} />);
+    const card = cardFor(legacy.id);
+    expect(within(card).getByText("Other")).toBeInTheDocument();
+    expect(card.querySelector("[data-category=other]")).not.toBeNull();
+    expect(card.querySelector("[data-size]")).toBeNull();
+    expect(within(card).queryByRole("button", { name: "How it works" })).toBeNull();
+    expect(within(card).getByText(legacy.description)).toBeInTheDocument();
+  });
+
+  it("How it works toggles aria-expanded and shows trigger, numbered steps, needs, and benefit", () => {
+    const rec = doneRecommendations[1]!;
+    renderWithQuery(<RecommendationsList recommendations={[rec]} {...listProps} />);
+    const card = cardFor(rec.id);
+    const button = within(card).getByRole("button", { name: "How it works" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(within(card).queryByText("Starts when")).toBeNull();
+
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(within(card).getByText("Starts when")).toBeInTheDocument();
+    expect(within(card).getByText(rec.howItWorks!.trigger)).toBeInTheDocument();
+    expect(within(card).getByText("Steps")).toBeInTheDocument();
+    const steps = card.querySelector("ol") as HTMLOListElement;
+    expect([...steps.querySelectorAll("li")].map((li) => li.textContent)).toEqual(rec.howItWorks!.steps);
+    expect(within(card).getByText("What you need")).toBeInTheDocument();
+    expect(within(card).getByText(rec.howItWorks!.requirements[0]!)).toBeInTheDocument();
+    expect(within(card).getByText("Why it helps")).toBeInTheDocument();
+    expect(within(card).getByText(rec.howItWorks!.benefit)).toBeInTheDocument();
+  });
+
+  it("omits What you need when requirements is empty", () => {
+    const rec = {
+      ...doneRecommendations[1]!,
+      howItWorks: {
+        trigger: "When a new order is created in the app.",
+        steps: ["Read the order", "Check the total", "Send the message"],
+        requirements: [],
+        benefit: "The team hears about orders without checking a screen.",
+      },
+    };
+    renderWithQuery(<RecommendationsList recommendations={[rec]} {...listProps} />);
+    const card = cardFor(rec.id);
+    fireEvent.click(within(card).getByRole("button", { name: "How it works" }));
+    expect(within(card).getByText("Steps")).toBeInTheDocument();
+    expect(within(card).queryByText("What you need")).toBeNull();
+    expect(within(card).getByText("Why it helps")).toBeInTheDocument();
+  });
+
+  it("renders a step containing <b>x</b> literally", () => {
+    const rec = {
+      ...doneRecommendations[1]!,
+      howItWorks: {
+        trigger: "When a new order is created in the app.",
+        steps: ["Read <b>x</b> from the order", "Check the total", "Send the message"],
+        requirements: [],
+        benefit: "The team hears about orders without checking a screen.",
+      },
+    };
+    renderWithQuery(<RecommendationsList recommendations={[rec]} {...listProps} />);
+    const card = cardFor(rec.id);
+    fireEvent.click(within(card).getByRole("button", { name: "How it works" }));
+    expect(within(card).getByText("Read <b>x</b> from the order")).toBeInTheDocument();
+    expect(card.querySelector("b")).toBeNull();
+  });
+
+  it("empty list shows no chips, legend, or groups", () => {
+    renderWithQuery(<RecommendationsList recommendations={[]} {...listProps} />);
+    expect(screen.getByText("No automations found")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Filter recommendations by category" })).toBeNull();
+    expect(screen.queryByTestId("size-legend")).toBeNull();
+    expect(document.querySelectorAll("[data-category-group]")).toHaveLength(0);
   });
 });
 

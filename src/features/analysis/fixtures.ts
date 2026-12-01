@@ -261,7 +261,14 @@ function recommendation(
 
 export function recommendationsFor(analysisId: string): Recommendation[] {
   return [
-    recommendation(1, analysisId, { title: "Notify Slack on new orders", confidence: 0.92 }),
+    // Phase 3c: first card keeps no `howItWorks` so action-area tests can
+    // assert "no button" on `doneRecommendations[0]` (flows/recommendation-action.test).
+    recommendation(1, analysisId, {
+      title: "Notify Slack on new orders",
+      confidence: 0.92,
+      category: "notifications",
+      sizeEstimate: "quick",
+    }),
     recommendation(2, analysisId, {
       title: "Nightly order summary email",
       triggerKind: "schedule",
@@ -271,6 +278,19 @@ export function recommendationsFor(analysisId: string): Recommendation[] {
       sourceFiles: ["vercel.json", "src/server/orders.ts"],
       nodeTypes: ["n8n-nodes-base.scheduleTrigger", "n8n-nodes-base.postgres", "n8n-nodes-base.emailSend"],
       rationale: "A cron entry in vercel.json already runs nightly; the summary can move to n8n.",
+      category: "reports",
+      sizeEstimate: "standard",
+      howItWorks: {
+        trigger: "Every night at 03:00, after the orders table has been updated.",
+        steps: [
+          "Read yesterday's orders from the database.",
+          "Add up the order count and total value.",
+          "Write the summary into an email.",
+          "Send the email to the team inbox.",
+        ],
+        requirements: ["A nightly schedule in n8n", "An email account the team can receive from"],
+        benefit: "The team wakes up to one clear summary instead of checking orders one by one.",
+      },
     }),
     recommendation(3, analysisId, {
       title: "Manual customer export",
@@ -279,6 +299,76 @@ export function recommendationsFor(analysisId: string): Recommendation[] {
       requiredCredentials: [],
       riskLevel: "high",
       rationale: "Exports touch customer data, so this one is marked high risk.",
+      category: "data_sync",
+      sizeEstimate: "advanced",
+      howItWorks: {
+        trigger: "When someone starts the export by hand in n8n.",
+        steps: [
+          "Read the customer rows that need to be exported.",
+          "Shape each row into the column order the sheet expects.",
+          "Add the rows to the shared spreadsheet.",
+          "Report how many rows were written.",
+        ],
+        requirements: ["A spreadsheet the team can edit", "Access to the customer database"],
+        benefit: "The team can refresh the customer sheet on demand without writing a script.",
+      },
+    }),
+    recommendation(4, analysisId, {
+      title: "Renewal reminder for the account owner",
+      triggerKind: "schedule",
+      confidence: 0.68,
+      requiredCredentials: ["Postgres", "SMTP"],
+      riskLevel: "low",
+      sourceFiles: ["src/server/orders.ts"],
+      rationale: "Renewal dates are stored, so a reminder can be sent before each one.",
+      category: "reminders",
+      sizeEstimate: "quick",
+      howItWorks: {
+        trigger: "Each morning, a few days before a subscription renews.",
+        steps: [
+          "Find subscriptions that renew soon.",
+          "Match each one to its account owner.",
+          "Send the owner a short reminder email.",
+        ],
+        requirements: ["A saved renewal date for each account", "An email account to send from"],
+        benefit: "Owners hear about renewals early enough to change or cancel them.",
+      },
+    }),
+    recommendation(5, analysisId, {
+      title: "Alert when a payment fails",
+      triggerKind: "webhook",
+      confidence: 0.55,
+      requiredCredentials: [],
+      riskLevel: "medium",
+      sourceFiles: ["src/app/api/stripe/webhook/route.ts"],
+      nodeTypes: ["n8n-nodes-base.webhook", "n8n-nodes-base.if", "n8n-nodes-base.slack"],
+      rationale: "The payment webhook already reports failures; an alert can follow them.",
+      category: "monitoring",
+      sizeEstimate: "standard",
+      howItWorks: {
+        trigger: "When the payment provider reports a failed charge.",
+        steps: [
+          "Receive the failed payment event.",
+          "Check that the failure is not a temporary retry.",
+          "Post a short alert to the team channel.",
+          "Record the account that needs a follow-up.",
+        ],
+        requirements: ["A channel for billing alerts", "Access to the payment webhook"],
+        benefit: "Failed payments reach the team the same day instead of at the end of the month.",
+      },
+    }),
+    // Phase 3c legacy row: category "other", no size estimate, no "How it works".
+    recommendation(6, analysisId, {
+      title: "Archive finished orders",
+      description: "A small cleanup job that moves old orders out of the main table.",
+      triggerKind: "schedule",
+      confidence: 0.35,
+      requiredCredentials: [],
+      riskLevel: "low",
+      rationale: "Keeping old orders in the main table slows the orders page down.",
+      category: "other",
+      sizeEstimate: null,
+      howItWorks: null,
     }),
   ];
 }
