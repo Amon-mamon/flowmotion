@@ -649,3 +649,62 @@ Scope: `git diff 4b7d26a..9022541 -- src tests` (fix round for S3b-1..S3b-5, D-6
 
 ### Result
 High 0, medium 0, low 1 (S3bR-1). S3b-1..S3b-5 are closed. Phase 3b is not blocked by security (`security.md` section 8).
+
+## Phase 3c security review (2026-12-01, security-reviewer)
+
+Scope: `git diff f29ee7a..HEAD -- src tests supabase` (categories, size, plain-language explanations, review before export, collapsible sidebar; D-72..D-76). Read-only; no `.env*` file opened. Tests run: `npx vitest run tests/lib/explain tests/schemas tests/lib/analysis/phase3c-drafts.test.ts tests/lib/jobs/phase3c-analysis.test.ts tests/server/flow-routes.test.ts src/features/flows` (19 files, 335 passed). `npm audit`: 1 critical (S3c-3).
+
+### Verified (no finding)
+1. **`how_it_works` schema** (`src/schemas/recommendation.ts:66-85`): strict object, trims, then length caps, no C0/DEL control characters, no leading `=`, no `{{`; steps 3..8, requirements 0..6. `category` / `size_estimate` are enums with `.catch`, never free text. DB re-read (`src/server/db-rows.ts`, `src/lib/jobs/supabase-db.ts`) re-parses all three, failure → `other` / null.
+2. **Secret scan before persistence** (`src/lib/analysis/prompt.ts:274-283`): every string scanned as written, any finding → whole field null; only `howItWorksDropped` (a count) is logged (`src/lib/jobs/analyze.ts:426`). The value never reaches a log or a row. Tested in `tests/lib/analysis/phase3c-drafts.test.ts`.
+3. **Prompts:** the random `repo_file` tag and `analysisSystemPrompt` are unchanged. The new instructions are fixed text. In generation, `category` / `how_it_works` go inside `<recommendation>` through `safeJson` (`<` escaped), and the system prompt already marks that block as untrusted data. No repo text reaches a new place.
+4. **Explanations are built by code** (`src/lib/explain/*`, profile `explain`): only from the Zod-parsed `flow_spec`. Destinations are `Placeholder`s, tables are `Ident`s, and cron is regex-bound. `Text` previews summarize expressions (never evaluated), collapse whitespace, cut to 80 characters and break `{{`. `flow_spec` text already passed the generate-time scanner and `assertExportSafe` on `compileFlow(flow_spec)`, so the preview cannot show a secret the export would not. An explain throw falls back to `STORED_FLOW_UNREADABLE` (`src/server/flows/view.ts:82-98`).
+5. **Rendering:** no `dangerouslySetInnerHTML` / `innerHTML` anywhere in `src/features`, `src/components`, `src/app`. `how-it-works.tsx`, `flow-explanation-panel.tsx`, `export-review-dialog.tsx` and `node-inspector.tsx` render only React text, and no model or spec text goes into `href`.
+6. **Export:** `src/app/api/**`, `src/lib/compiler`, `src/lib/flowspec` and `src/lib/validator` are unchanged in the range. The dialog checkbox is a UI step only, and bypassing it (calling the export route directly) gives nothing more than before.
+7. **Migration** `20261201000000_phase3c_categories.sql`: three nullable columns, guarded check constraints, no RLS or grant change. `recommendations` stays RLS-on, `select` only for `authenticated` (`20261110120000_phase1_schema.sql:254-262`).
+8. **Owner scoping:** `listFlowSummaries` and `linksForFlows` keep `.eq("user_id", userId)` on the user client (RLS). The category comes from the same scoped recommendations query.
+9. **Output tokens:** `ANALYSIS_MAX_OUTPUT_TOKENS = 12_000` is passed as `max_tokens` to both adapters (`anthropic.ts:59`, `openrouter.ts:64`). One call per analysis is unchanged.
+10. **Logs:** the only new log field is `howItWorksDropped` (a count). `flows.view` still logs `{ flowId, code }` only.
+11. **Sidebar:** `src/features/shell/app-shell.tsx:12-33` stores only `fm:sidebar-collapsed` = `"1"`/`"0"`, wrapped in try/catch. Nothing sensitive is stored.
+
+### Findings
+
+- **S3c-1 · medium** — `src/lib/explain/flow.ts` (effects, :71-76, summary :103-112), `src/features/flows/copy.ts:53`, `src/features/flows/components/export-review-dialog.tsx:93-94`, `docs/node-catalog.md` "Plain-language explanations". Owner: architect (effect kinds in contract section 6 / node-catalog), then backend, then frontend copy.
+  - **Risk:** the review dialog's "What it does outside n8n" lists only messages, writes and `httpRequest` calls. A flow `webhook → postgres select (or googleSheets read) → respondToWebhook { body: rows }` returns the user's data to whoever calls the webhook. The webhook profile has no authentication parameter, and the path is chosen by the model. For that flow the dialog shows "This flow does not send messages, write data, or call other services." That is literally true but misleads the user about the flow's main effect, and it is the sentence they confirm with the checkbox.
+  - **Scenario:** injected repo text steers generation toward an "API endpoint" flow with a predictable path such as `/export-users`. The user reads "nothing outside n8n", exports and activates it, and the table can now be read by anyone who knows the n8n host. Every check still passes, because destinations are placeholders and no URL appears in Text.
+  - **Fix:** add effect kinds computed by code.
+    - `readsData` for `postgres` / `supabase` select and `googleSheets` read: "Postgres table <table>".
+    - `answersCallers` for a `respondToWebhook` with a non-empty body: "Answers anyone who calls the webhook URL (path <path>) with <L(fields)>".
+    - A trigger note for `webhook`: "Anyone with the URL can start this flow".
+    - Change `noEffects` to say only what is true. Add explain tests for the webhook→select→respond spec.
+
+- **S3c-2 · medium** (npm: critical; not exploitable in this deployment) — `package-lock.json`: `cross-spawn@7.0.6` (GHSA-ghv9-86vm-4v8m, command injection on Windows when spawning batch files). It comes in through `eslint` (dev) and `shadcn` → `execa` / `@dotenvx/dotenvx` (CLI code path, not reached at runtime). The package files did not change in this phase; this is a new advisory against an existing lockfile. Owner: backend (dependency change → `docs/requests.md`).
+  - **Risk:** the gate in `security.md` section 8 counts open medium or higher items, and Phase 3b recorded 0 audit issues. The exploit needs Windows plus attacker-controlled spawn arguments, and neither the server nor the owner's macOS machine has them.
+  - **Fix:** run `npm audit fix` (or pin `overrides.cross-spawn` to the patched version), then re-run `npm audit`, typecheck, lint, tests and build.
+
+- **S3c-3 · low** — `src/lib/explain/flow.ts:59-64,119` (step and trigger `text` not capped), `src/lib/n8n-catalog/profiles/sort.ts:33`, `rename-keys.ts:26`, `remove-duplicates.ts:29`, `if.ts` / `filter.ts` (via `describeConditions`), `src/schemas/flow.ts:133,150`. Owner: backend (and architect to correct "at most 1,000 by construction" in `node-catalog.md`).
+  - **Risk:** `FieldPath` values go up to 389 characters, and five conditions with `notContains` cost about 182 characters each. Computed worst cases:
+    - `if` / `filter`: about 1,014 characters.
+    - `sort` (3 × 389-character paths): about 1,230.
+    - `removeDuplicates` (5 × 389): about 1,970.
+    - `renameKeys` (5 × (389 + 64)): about 2,300.
+  - `explainFlow` caps `summary` and `needs`, but not the step or trigger `text`. The server does not check the DTO. The client's `apiFetch` parses `flowDetailSchema` (`max(1000)`), fails, and the whole flow page errors.
+  - **Scenario:** model output steered by repo text produces such a node. The flow can no longer be opened, reviewed or exported from the UI. This fails closed, so there is no leak, but the review step is lost for that flow. The existing cap test uses `equals` with 5 conditions, which stays under the limit.
+  - **Fix:** apply `cap(text, 1000)` to every step and trigger `text` (and `cap(…, 200)` to effect targets) in `explainFlow`. Shorten long `FieldPath`s in `fieldList` the way `T()` shortens text (for example 60 characters + "…"). Add worst-case tests for these four profiles and `notContains`.
+
+- **S3c-4 · low** — `src/schemas/recommendation.ts:66-85` (`howItWorksText`). Owner: backend.
+  - **Risk:** the prompt says "no URLs", but nothing enforces it. Hosts and links (`evil.example/login`, `https://…`) and invisible or reordering characters (U+200B..U+200F, U+202A..U+202E, U+2066..U+2069, U+2028/2029) pass. They are rendered as text and are not clickable.
+  - **Scenario:** injected repo text makes "What you need" say "Paste your Slack bot token at slack-setup.example to connect". That is social engineering in the panel the user trusts most. Bidi characters can also make a step read differently from its stored text.
+  - **Fix:** in `howItWorksText`, reject `://`, `containsSchemeSeparator` (as D-51 does for FlowSpec `Text`), `www.`, and a simple `\b[a-z0-9-]+\.(com|net|org|io|dev|app|…)\b` host pattern, plus the bidi, zero-width and line/paragraph-separator ranges. Add schema tests.
+
+- **S3c-5 · low** — `src/lib/analysis/prompt.ts:253,280`. Owner: backend.
+  - **Risk:** strings are scanned under the path `how_it_works.txt`. `isUnquotedConfigFile` is then false, so the unquoted `NAME=VALUE` / `NAME: VALUE` detectors (`appliesTo`, `secret-scanner.ts:700`) do not run. A model sentence such as "Set STRIPE_SECRET=9fK2… in n8n" is caught only if the value matches a token-format rule.
+  - **Exposure:** limited, because the snippets the model saw were already redacted. Note also that `title`, `description` and `rationale` are still not scanned at all. That predates this phase, but it is the same model-text-from-repo surface.
+  - **Fix:** scan each string twice, under a code path and under a config path (for example `how_it_works.yml`), and treat a finding from either as a drop. Consider the same check, with redaction, for `title` / `description` / `rationale`.
+
+- **S3c-6 · low** — `src/lib/explain/text.ts:139-152` (80-character previews), `email-send.ts` / `gmail.ts` / `github.ts` explain (body and message not described), `http-request.ts` explain (header names and body values not described), `fieldList` "and n more". Owner: architect (template), then backend.
+  - **Risk:** the review describes the start of a message, not the data it carries. A Slack text whose first 80 characters are friendly and that ends with `{{ $json.user.password_hash }}` (or an email body that is not previewed at all) shows only a harmless preview. The destination is still shown and is the user's own placeholder, so this is not exfiltration, but data can leave without the user seeing it.
+  - **Fix:** for every node with an effect, add "includes the fields <L(all `$json` / `$node` paths referenced anywhere in its Text values)>" computed from the full text, not the preview. List header names for `httpRequest`.
+
+### Result
+High 0, medium 2 (S3c-1, S3c-2), low 4 (S3c-3..S3c-6). Phase 3c is **blocked** by security until S3c-1 and S3c-2 are fixed or explicitly accepted by the owner in `decisions.md` (`security.md` section 8). S3c-3 should be fixed with S3c-1, since both touch `explainFlow`.
