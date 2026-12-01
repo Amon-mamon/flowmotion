@@ -14,7 +14,13 @@ import {
 import type { JobErrorCode } from "@/schemas/api";
 import { jsonValueSchema, setupChecklistSchema, type FlowStatus, type JsonValue, type SetupChecklist } from "@/schemas/flow";
 import { flowSpecSchema, type FlowSpec } from "@/schemas/flowspec";
-import { MAX_DRAFTS, recommendationDraftSchema } from "@/schemas/recommendation";
+import {
+  MAX_DRAFTS,
+  recommendationDraftSchema,
+  type AutomationCategory,
+  type AutomationSize,
+  type HowItWorks,
+} from "@/schemas/recommendation";
 
 /**
  * Worker contracts (contract sections 4 and 5, Phase 2 item 9).
@@ -221,6 +227,10 @@ export interface RecommendationInsert {
   node_types: string[];
   rationale: string;
   estimated_tokens: number;
+  /** Phase 3c (D-74). */
+  category: AutomationCategory;
+  size_estimate: AutomationSize | null;
+  how_it_works: HowItWorks | null;
 }
 
 export interface FlowRef {
@@ -242,6 +252,9 @@ export interface RecommendationRef {
   required_credentials: string[];
   rationale: string;
   source_files: string[];
+  /** Phase 3c (D-74): null for rows written before the migration or when invalid. */
+  category: AutomationCategory | null;
+  how_it_works: HowItWorks | null;
 }
 
 export interface AnalysisContextRef {

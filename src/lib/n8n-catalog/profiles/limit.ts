@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { defineProfile, one, unnamed } from "./types";
+import { defineProfile, one, plain, unnamed } from "./types";
 
 export const limitProfile = defineProfile({
   name: "limit",
@@ -19,5 +19,7 @@ export const limitProfile = defineProfile({
     maxItems: params.maxItems,
     keep: params.keep === "first" ? "firstItems" : "lastItems",
   }),
+  explain: (params) =>
+    plain(`Keeps only the ${params.keep} ${params.maxItems} ${params.maxItems === 1 ? "item" : "items"}.`),
   promptReference: 'limit: keeps the first or last N items. params: { maxItems: integer 1..1000, keep: "first" | "last" }',
 });

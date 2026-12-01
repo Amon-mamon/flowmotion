@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { fieldNameSchema } from "@/lib/flowspec/values";
 
-import { defineProfile, one, unnamed } from "./types";
+import { defineProfile, one, plain, unnamed } from "./types";
 
 export const aggregateProfile = defineProfile({
   name: "aggregate",
@@ -20,5 +20,6 @@ export const aggregateProfile = defineProfile({
     include: "allFields",
     options: {},
   }),
+  explain: (params) => plain(`Collects all items into one item with the list field ${params.as}.`),
   promptReference: "aggregate: combines all items into one item with a list field. params: { as: FieldName }",
 });

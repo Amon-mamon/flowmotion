@@ -1,8 +1,15 @@
 import { ALLOWED_NODE_TYPES, CREDENTIAL_NAMES, isAllowedNodeType } from "@/lib/n8n-catalog/allowlist";
+import { scan } from "@/lib/security/secret-scanner";
 import { SIGNAL_KINDS, type Signal } from "@/schemas/analysis";
 import {
+  AUTOMATION_CATEGORIES,
+  AUTOMATION_SIZES,
+  howItWorksSchema,
   MAX_DRAFTS,
   recommendationDraftSchema,
+  type AutomationCategory,
+  type AutomationSize,
+  type HowItWorks,
   type RecommendationDraft,
 } from "@/schemas/recommendation";
 
@@ -17,7 +24,8 @@ import {
 export const ANALYSIS_TOKEN_BUDGET = 120_000;
 export const SIGNALS_TOKEN_BUDGET = 16_000;
 export const PER_FILE_CHAR_CAP = 20_000;
-export const ANALYSIS_MAX_OUTPUT_TOKENS = 8_000;
+/** Phase 3c (D-74): 8,000 → 12,000 so 8 drafts at every cap are never cut off. */
+export const ANALYSIS_MAX_OUTPUT_TOKENS = 12_000;
 
 /** Token estimate without a tokenizer (contract section 4). */
 export function estimateTokens(chars: number): number {
@@ -64,14 +72,39 @@ export function analysisSystemPrompt(tag: string): string {
   ].join("\n");
 }
 
+/** One-line category descriptions (docs/design.md, Phase 3c), in display order. */
+export const CATEGORY_DESCRIPTIONS: Readonly<Record<AutomationCategory, string>> = {
+  reminders: "Nudges sent at the right time, such as due dates, renewals, and follow-ups.",
+  notifications: "Messages to you or your team when something happens in your app.",
+  reports: "Scheduled digests and summaries of activity or data.",
+  customer_emails: "Emails to your users, such as welcome messages, onboarding, and receipts.",
+  data_sync: "Copies data between your app and tools like Google Sheets, Airtable, or Notion.",
+  monitoring: "Checks for failures and errors, with alerts when something breaks.",
+  approvals: "Multi-step processes that route items for review or a decision.",
+  integrations: "Connections that react to other services or call your own API.",
+  other: "Automations that do not fit the groups above.",
+};
+
+/** The size rule in words (contract section 7, D-73). */
+export const SIZE_RULE =
+  "quick: 2-3 steps and one service; standard: 4-7 steps, two services, or one branch; advanced: 8 or more steps, three or more services, or two or more branches";
+
 const INSTRUCTIONS = [
   `Return a JSON array of at most ${MAX_DRAFTS} automation recommendations for this repository, most valuable first. Each item has exactly these fields:`,
-  '{ "title": string (3..80 chars, plain text), "description": string (10..600 chars, plain text),',
+  '{ "title": string (3..80 chars, plain text), "description": string (10..600 chars, plain text, one or two sentences),',
   '  "trigger_kind": "webhook" | "schedule" | "manual", "confidence": number between 0 and 1,',
   '  "source_files": string[] (only paths of the repository file blocks below), "required_credentials": string[],',
-  '  "risk_level": "low" | "medium" | "high", "node_types": string[], "rationale": string (10..400 chars, plain text) }',
+  '  "risk_level": "low" | "medium" | "high", "node_types": string[], "rationale": string (10..400 chars, plain text),',
+  `  "category": ${AUTOMATION_CATEGORIES.map((id) => `"${id}"`).join(" | ")}, "size_estimate": ${AUTOMATION_SIZES.map((id) => `"${id}"`).join(" | ")},`,
+  '  "how_it_works": { "trigger": string (10..160 chars), "steps": string[] (3..8 items, each 5..160 chars),',
+  '    "requirements": string[] (0..6 items, each 3..100 chars), "benefit": string (10..240 chars) } }',
   `Allowed node_types (use only these exact names): ${ALLOWED_NODE_TYPES.join(", ")}.`,
   `Allowed required_credentials: ${CREDENTIAL_NAMES.join(", ")}.`,
+  "category is exactly one of these ids:",
+  ...AUTOMATION_CATEGORIES.map((id) => `- ${id}: ${CATEGORY_DESCRIPTIONS[id]}`),
+  `size_estimate follows this rule: ${SIZE_RULE}.`,
+  "how_it_works explains for a non-technical reader what starts the automation, then 3 to 8 steps in order, what the user must have or set up (accounts, channels, data), and why it helps; plain sentences, no code, no URLs, no {{, do not start any text with =.",
+  "description is one or two sentences.",
   "Use plain text only (no HTML, no Markdown). Base every recommendation on the signals and files below.",
 ].join("\n");
 
@@ -212,6 +245,41 @@ export interface ParsedDrafts {
   droppedUnknownNodeTypes: number;
   /** Valid drafts dropped because more than MAX_DRAFTS survived (D-36 (a)); not in `dropped`. */
   droppedOverCap: number;
+  /** Kept drafts whose `how_it_works` was given but set to null (invalid or secret-bearing; D-74). */
+  howItWorksDropped: number;
+}
+
+/** Scanner path for `how_it_works` strings (plain text, not a config file). */
+const HOW_IT_WORKS_SCAN_PATH = "how_it_works.txt";
+
+/** Exact enum value or "other" (D-74). */
+export function lenientCategory(value: unknown): AutomationCategory {
+  return typeof value === "string" && (AUTOMATION_CATEGORIES as readonly string[]).includes(value)
+    ? (value as AutomationCategory)
+    : "other";
+}
+
+/** Exact enum value or null (D-74). */
+export function lenientSize(value: unknown): AutomationSize | null {
+  return typeof value === "string" && (AUTOMATION_SIZES as readonly string[]).includes(value)
+    ? (value as AutomationSize)
+    : null;
+}
+
+/**
+ * The strict `HowItWorks` schema, then the secret scanner over each of its
+ * strings as written; any failure or any finding → null (D-74). Never throws
+ * for bad input and never returns or logs the offending text.
+ */
+export function lenientHowItWorks(value: unknown): HowItWorks | null {
+  const parsed = howItWorksSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const raw = value as Record<string, unknown>;
+  const strings: unknown[] = [raw.trigger, raw.benefit, ...(raw.steps as unknown[]), ...(raw.requirements as unknown[])];
+  for (const text of strings) {
+    if (typeof text !== "string" || scan(HOW_IT_WORKS_SCAN_PATH, text).findings.length > 0) return null;
+  }
+  return parsed.data;
 }
 
 function extractJson(text: string): unknown {
@@ -250,6 +318,7 @@ export function parseDrafts(text: string, sentPaths: readonly string[]): ParsedD
   const drafts: RecommendationDraft[] = [];
   let dropped = 0;
   let droppedUnknownNodeTypes = 0;
+  let howItWorksDropped = 0;
 
   for (const item of items) {
     if (typeof item !== "object" || item === null || Array.isArray(item)) {
@@ -281,6 +350,10 @@ export function parseDrafts(text: string, sentPaths: readonly string[]): ParsedD
           ]
         : record.required_credentials,
       node_types: Array.isArray(nodeTypes) ? [...new Set(nodeTypes)] : nodeTypes,
+      // Phase 3c (D-74): read leniently and separately, never a reason to drop the draft.
+      category: lenientCategory(record.category),
+      size_estimate: lenientSize(record.size_estimate),
+      how_it_works: lenientHowItWorks(record.how_it_works),
     };
     const parsed = recommendationDraftSchema.safeParse(candidate);
     if (!parsed.success) {
@@ -288,6 +361,8 @@ export function parseDrafts(text: string, sentPaths: readonly string[]): ParsedD
       continue;
     }
     drafts.push(parsed.data);
+    const gaveHowItWorks = record.how_it_works !== undefined && record.how_it_works !== null;
+    if (gaveHowItWorks && parsed.data.how_it_works === null) howItWorksDropped += 1;
   }
   // D-36 (a): keep the MAX_DRAFTS highest-confidence valid drafts. Array sort
   // is stable, so ties keep the model's order. Over-cap is never a failure.
@@ -295,7 +370,13 @@ export function parseDrafts(text: string, sentPaths: readonly string[]): ParsedD
     drafts.length > MAX_DRAFTS
       ? [...drafts].sort((a, b) => b.confidence - a.confidence).slice(0, MAX_DRAFTS)
       : drafts;
-  return { drafts: kept, dropped, droppedUnknownNodeTypes, droppedOverCap: drafts.length - kept.length };
+  return {
+    drafts: kept,
+    dropped,
+    droppedUnknownNodeTypes,
+    droppedOverCap: drafts.length - kept.length,
+    howItWorksDropped,
+  };
 }
 
 /** `estimated_tokens = min(30000, 4000 + ceil(chars of its source files' snippets / 3))`. */

@@ -17,6 +17,20 @@ import type { JsonValue } from "@/schemas/flow";
 
 export type N8nParameters = Record<string, JsonValue>;
 
+/** What a node does outside n8n (D-75). */
+export type NodeEffectKind = "sendsMessages" | "writesData" | "callsExternal";
+
+/**
+ * Plain-language explanation of one node (docs/node-catalog.md
+ * "Plain-language explanations", D-75). Built by code from validated params,
+ * never by a model; changes no compiled output.
+ */
+export interface NodeExplanation {
+  text: string;
+  effect: { kind: NodeEffectKind; target: string } | null;
+  placeholders: { token: string; role: string }[];
+}
+
 export interface NodeProfileDefinition<P> {
   /** Short node name, for example "slack". */
   name: string;
@@ -31,6 +45,8 @@ export interface NodeProfileDefinition<P> {
   credential: CredentialName | null;
   paramsSchema: z.ZodType<P>;
   toParameters: (params: P) => N8nParameters;
+  /** Plain-language explanation (Phase 3c, D-75). */
+  explain: (params: P) => NodeExplanation;
   /** One short text block for the model. */
   promptReference: string;
 }
@@ -51,7 +67,27 @@ export interface NodeProfile {
   credential: CredentialName | null;
   paramsSchema: z.ZodType;
   toParameters: (params: unknown) => N8nParameters;
+  explain: (params: unknown) => NodeExplanation;
   promptReference: string;
+}
+
+/** DTO caps (contract section 6): text ≤ 1,000 characters, effect target ≤ 200. */
+export const EXPLAIN_TEXT_MAX = 1000;
+export const EFFECT_TARGET_MAX = 200;
+
+function cap(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function capExplanation(explanation: NodeExplanation): NodeExplanation {
+  return {
+    text: cap(explanation.text, EXPLAIN_TEXT_MAX),
+    effect:
+      explanation.effect === null
+        ? null
+        : { kind: explanation.effect.kind, target: cap(explanation.effect.target, EFFECT_TARGET_MAX) },
+    placeholders: explanation.placeholders,
+  };
 }
 
 export function defineProfile<P>(definition: NodeProfileDefinition<P>): NodeProfile {
@@ -66,11 +102,17 @@ export function defineProfile<P>(definition: NodeProfileDefinition<P>): NodeProf
     credential: definition.credential,
     paramsSchema: definition.paramsSchema,
     toParameters: (params) => definition.toParameters(definition.paramsSchema.parse(params)),
+    explain: (params) => capExplanation(definition.explain(definition.paramsSchema.parse(params))),
     promptReference: definition.promptReference,
   };
 }
 
 export const one = (): number => 1;
+
+/** An explanation with no effect and no placeholders. */
+export function plain(text: string): NodeExplanation {
+  return { text, effect: null, placeholders: [] };
+}
 export const unnamed = (): string[] => [""];
 
 /** n8n string fields take text; numbers and booleans are written out. */

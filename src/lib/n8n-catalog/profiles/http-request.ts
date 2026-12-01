@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { fieldList, placeholderRoles, textPreview, textPreviewBare } from "@/lib/explain/text";
 import { boundedText, pairSchema, placeholderSchema, uniqueNames, type Pair } from "@/lib/flowspec/values";
 
 import { asString, defineProfile, one, unnamed, type N8nParameters } from "./types";
@@ -110,6 +111,23 @@ export const httpRequestProfile = defineProfile({
     }
     parameters.options = {};
     return parameters;
+  },
+  explain: (params) => {
+    const query = params.query ?? [];
+    const body = params.jsonBody ?? [];
+    const headers = params.headers ?? [];
+    return {
+      text:
+        `Sends a ${params.method} request to ${textPreview(params.path)} on your API (${params.baseUrl})` +
+        (query.length > 0 ? ` with the query fields ${fieldList(query.map((pair) => pair.name))}` : "") +
+        (body.length > 0 ? ` and a JSON body with the fields ${fieldList(body.map((pair) => pair.name))}` : "") +
+        ".",
+      effect: { kind: "callsExternal", target: `${params.method} ${params.baseUrl}${textPreviewBare(params.path)}` },
+      placeholders: placeholderRoles(
+        [{ token: params.baseUrl, role: "The base address of your API" }],
+        [params.path, ...query.map((pair) => pair.value), ...headers.map((pair) => pair.value), ...body.map((pair) => pair.value)],
+      ),
+    };
   },
   promptReference:
     'httpRequest: calls an HTTP API. params: { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", baseUrl: Placeholder ending in _URL (for example YOUR_APP_URL; never a literal host), path: Text starting with "/", query?: Pair[0..10], headers?: Pair[0..10], jsonBody?: Pair[0..20] }. Header names are FieldNames (no "-"); never Host, Forwarded, TE, Connection, Upgrade, Expect, or a name containing auth, token, secret, key, cookie, session, password, passwd, or signature: the user adds authentication in n8n. No "://" in any text.',

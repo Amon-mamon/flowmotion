@@ -1,6 +1,8 @@
 import "server-only";
 
 import { layoutFlow } from "@/lib/compiler/layout";
+import { explainFlow } from "@/lib/explain/flow";
+import { flowSize } from "@/lib/explain/size";
 import { normalizeEdges } from "@/lib/flowspec/graph";
 import { importVerified } from "@/lib/n8n-catalog/import-verified";
 import { nodeProfile } from "@/lib/n8n-catalog/profiles";
@@ -11,7 +13,9 @@ import {
   setupChecklistSchema,
   type FlowDetail,
   type FlowEdgeView,
+  type FlowExplanation,
   type FlowNodeView,
+  type FlowSizeInfo,
   type SetupChecklist,
 } from "@/schemas/flow";
 import { flowSpecSchema, type FlowSpec } from "@/schemas/flowspec";
@@ -69,15 +73,28 @@ export function buildFlowDetail(row: FlowDetailRow, links: FlowLinks): FlowDetai
   const spec = parsedSpec?.success === true ? parsedSpec.data : null;
   let drawn: Drawn | null = null;
   let checklist: SetupChecklist | null = null;
+  let size: FlowSizeInfo | null = null;
+  let explanation: FlowExplanation | null = null;
   if (row.status === "ready") {
     const parsedChecklist = setupChecklistSchema.safeParse(row.setup_checklist);
     drawn = spec === null ? null : drawFlowSpec(spec);
     checklist = parsedChecklist.success ? parsedChecklist.data : null;
-    if (drawn === null || checklist === null) {
+    if (spec !== null && drawn !== null && checklist !== null) {
+      // Phase 3c (D-73, D-75): built by code at read time, never by the model.
+      try {
+        explanation = explainFlow(spec, checklist);
+        size = flowSize(spec);
+      } catch {
+        explanation = null;
+      }
+    }
+    if (drawn === null || checklist === null || explanation === null || size === null) {
       // Never expected for a `ready` flow; logged by id only.
       logServerInfo("flows.view", { flowId: row.id, code: "STORED_FLOW_UNREADABLE" });
       drawn = null;
       checklist = null;
+      size = null;
+      explanation = null;
     }
   }
   return {
@@ -99,10 +116,8 @@ export function buildFlowDetail(row: FlowDetailRow, links: FlowLinks): FlowDetai
     // Phase 4 adds test runs; none exist in Phase 3.
     latestTestRun: null,
     createdAt: toIso(row.created_at),
-    // TEMPORARY (Phase 3c item 1): category from the recommendation, size from
-    // flowSize(spec) and explanation from explainFlow(spec, checklist) land later.
-    category: "other",
-    size: null,
-    explanation: null,
+    category: links.category,
+    size,
+    explanation,
   };
 }

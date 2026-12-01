@@ -45,6 +45,7 @@ const state = vi.hoisted(() => ({
   order: [] as string[],
   selects: [] as { table: string; columns: string }[],
   forceValidatorOk: false,
+  explainThrows: false,
 }));
 
 const m = vi.hoisted(() => ({
@@ -102,6 +103,15 @@ vi.mock("@/server/flows/data", async (importOriginal) => ({
   insertGenerateJobs: m.insertGenerateJobs,
   deleteRequestFlows: m.deleteRequestFlows,
 }));
+vi.mock("@/lib/explain/flow", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/explain/flow")>();
+  return {
+    explainFlow: (...args: Parameters<typeof real.explainFlow>) => {
+      if (state.explainThrows) throw new Error("explain failed");
+      return real.explainFlow(...args);
+    },
+  };
+});
 vi.mock("@/lib/validator", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/validator")>();
   return {
@@ -116,6 +126,8 @@ import { GET as getFlow } from "@/app/api/flows/[id]/route";
 import { GET as listFlows } from "@/app/api/flows/route";
 import { GET as getRecommendations } from "@/app/api/projects/[id]/recommendations/route";
 import { POST as generate } from "@/app/api/recommendations/generate/route";
+import { explainFlow } from "@/lib/explain/flow";
+import { flowSize } from "@/lib/explain/size";
 import { exportSlug } from "@/server/flows/export";
 import { flowDetailSchema, flowsResponseSchema, generateResponseSchema } from "@/schemas/flow";
 import { recommendationsResponseSchema } from "@/schemas/recommendation";
@@ -253,6 +265,7 @@ beforeEach(() => {
   state.order = [];
   state.selects = [];
   state.forceValidatorOk = false;
+  state.explainThrows = false;
   seed();
   m.getUser.mockResolvedValue({ data: { user: { id: USER_A, email: "a@example.com" } }, error: null });
   m.insertGenerateJobs.mockImplementation(async () => {
@@ -519,10 +532,11 @@ describe("GET /api/flows", () => {
       recommendationId: REC_1,
     });
     expect(flows.find((item) => item.name === "Flow 21")?.errorCode).toBe("GENERATION_EXHAUSTED");
-    // No heavy json columns on the list query.
+    // No n8n_json on the list query; Phase 3c reads flow_spec for the size.
     const flowSelect = state.selects.find((entry) => entry.table === "flows");
     expect(flowSelect?.columns).not.toContain("n8n_json");
-    expect(flowSelect?.columns).not.toContain("flow_spec");
+    expect(flowSelect?.columns).not.toContain("setup_checklist");
+    expect(flowSelect?.columns).toContain("flow_spec");
   });
 });
 
@@ -682,5 +696,81 @@ describe("GET /api/projects/:id/recommendations derives status from the newest f
     expect(byId.get(REC_3)).toMatchObject({ status: "generated", flowId: "f4000000-0000-4000-8000-000000000032" });
     expect(byId.get(REC_4)).toMatchObject({ status: "new", flowId: "f4000000-0000-4000-8000-000000000042" });
     expect(state.order.filter((step) => step === "select:flows")).toHaveLength(1);
+  });
+});
+
+describe("Phase 3c read paths (contract section 11 'Phase 3c' items 7-8)", () => {
+  const HOW = {
+    trigger: "Starts when a new order arrives.",
+    steps: ["Receive the order.", "Write a short summary.", "Post it to Slack."],
+    requirements: ["A Slack workspace"],
+    benefit: "Your team hears about every order right away.",
+  };
+
+  it("recommendations list carries category, sizeEstimate and howItWorks; legacy and invalid rows read safely", async () => {
+    state.tables.analyses = [{ id: ANALYSIS_1, project_id: PROJECT_A, user_id: USER_A, status: "done", finished_at: "2026-11-27T10:00:00+00:00", started_at: "2026-11-27T09:00:00+00:00" }];
+    const recs = state.tables.recommendations ?? [];
+    Object.assign(recs[0] ?? {}, { category: "notifications", size_estimate: "quick", how_it_works: HOW });
+    Object.assign(recs[1] ?? {}, { category: null, size_estimate: null, how_it_works: null });
+    Object.assign(recs[2] ?? {}, { category: "billing", size_estimate: "huge", how_it_works: { ...HOW, extra: 1 } });
+    const response = await getRecommendations(get(`/api/projects/${PROJECT_A}/recommendations`), ctx(PROJECT_A));
+    const data = recommendationsResponseSchema.parse((await json(response)).data);
+    const byId = new Map(data.recommendations.map((item) => [item.id, item]));
+    expect(byId.get(REC_1)).toMatchObject({ category: "notifications", sizeEstimate: "quick", howItWorks: HOW });
+    expect(byId.get(REC_2)).toMatchObject({ category: "other", sizeEstimate: null, howItWorks: null });
+    expect(byId.get(REC_3)).toMatchObject({ category: "other", sizeEstimate: null, howItWorks: null });
+    const select = state.selects.find((entry) => entry.table === "recommendations");
+    expect(select?.columns).toContain("category");
+    expect(select?.columns).toContain("how_it_works");
+  });
+
+  it("flows list: size null for generating / failed, computed level for ready; category from the recommendation; no extra query", async () => {
+    Object.assign((state.tables.recommendations ?? [])[0] ?? {}, { category: "notifications" });
+    state.tables.flows = [
+      flow("f5000000-0000-4000-8000-000000000001", { created_at: "2026-11-27T10:01:00+00:00" }),
+      flow("f5000000-0000-4000-8000-000000000002", { status: "generating", flow_spec: null, created_at: "2026-11-27T10:02:00+00:00" }),
+      flow("f5000000-0000-4000-8000-000000000003", { status: "failed", error_code: "GENERATION_EXHAUSTED", created_at: "2026-11-27T10:03:00+00:00" }),
+      flow("f5000000-0000-4000-8000-000000000004", { recommendation_id: REC_2, created_at: "2026-11-27T10:04:00+00:00" }),
+      flow("f5000000-0000-4000-8000-000000000005", { flow_spec: { broken: true }, created_at: "2026-11-27T10:05:00+00:00" }),
+    ];
+    state.order = [];
+    const response = await listFlows(get("/api/flows"), ctx(""));
+    const { flows } = flowsResponseSchema.parse((await json(response)).data);
+    const byId = new Map(flows.map((item) => [item.id, item]));
+    expect(byId.get("f5000000-0000-4000-8000-000000000001")).toMatchObject({ size: flowSize(SPEC).level, category: "notifications" });
+    expect(byId.get("f5000000-0000-4000-8000-000000000002")).toMatchObject({ size: null, category: "notifications" });
+    expect(byId.get("f5000000-0000-4000-8000-000000000003")).toMatchObject({ size: null });
+    expect(byId.get("f5000000-0000-4000-8000-000000000004")).toMatchObject({ category: "other" });
+    expect(byId.get("f5000000-0000-4000-8000-000000000005")).toMatchObject({ size: null });
+    // Same four queries as before Phase 3c: flows, recommendations, analyses, projects.
+    expect(state.order.filter((step) => step.startsWith("select:"))).toEqual([
+      "select:flows",
+      "select:recommendations",
+      "select:analyses",
+      "select:projects",
+    ]);
+  });
+
+  it("flow detail: explanation and size when ready; null otherwise", async () => {
+    Object.assign((state.tables.recommendations ?? [])[0] ?? {}, { category: "notifications" });
+    state.tables.flows = [
+      flow(FLOW_READY),
+      flow(FLOW_GEN, { status: "generating", flow_spec: null, n8n_json: null, setup_checklist: null, catalog_version: null, n8n_version: null }),
+    ];
+    const ready = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_READY}`), ctx(FLOW_READY)))).data);
+    expect(ready.category).toBe("notifications");
+    expect(ready.size).toEqual(flowSize(SPEC));
+    expect(ready.explanation).toEqual(explainFlow(SPEC, COMPILED.checklist));
+    expect(ready.explanation?.steps.map((step) => step.nodeKey)).toEqual(["summary", "notify"]);
+    const generating = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_GEN}`), ctx(FLOW_GEN)))).data);
+    expect(generating).toMatchObject({ size: null, explanation: null, checklist: null, category: "notifications" });
+  });
+
+  it("an explanation that throws → the unreadable fallback (nodes, edges, checklist, size, explanation empty)", async () => {
+    state.tables.flows = [flow(FLOW_READY)];
+    state.explainThrows = true;
+    const detail = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_READY}`), ctx(FLOW_READY)))).data);
+    expect(detail).toMatchObject({ status: "ready", nodes: [], edges: [], checklist: null, size: null, explanation: null });
+    expect(m.logInfo).toHaveBeenCalledWith("flows.view", { flowId: FLOW_READY, code: "STORED_FLOW_UNREADABLE" });
   });
 });

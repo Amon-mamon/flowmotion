@@ -2,12 +2,15 @@ import "server-only";
 
 import { z } from "zod";
 
+import { flowSize } from "@/lib/explain/size";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { toIso, type NewestFlow } from "@/server/db-rows";
 import { ApiError } from "@/server/http";
 import { jobErrorCodeSchema } from "@/schemas/api";
 import { flowStatusSchema, type FlowSummary } from "@/schemas/flow";
+import { flowSpecSchema } from "@/schemas/flowspec";
+import { automationCategorySchema, type AutomationCategory, type AutomationSize } from "@/schemas/recommendation";
 
 /**
  * Flow data access (contract sections 5 and 6, Phase 3b). Reads use the
@@ -28,6 +31,8 @@ const timestamp = z.string();
 
 export const FLOW_SUMMARY_COLUMNS = "id, user_id, recommendation_id, name, status, error_code, created_at";
 export const FLOW_DETAIL_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec, n8n_json, setup_checklist, catalog_version, n8n_version`;
+/** GET /api/flows also reads `flow_spec` to compute `size` for ready flows (Phase 3c). */
+export const FLOW_LIST_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec`;
 
 export const flowSummaryRowSchema = z.object({
   id: z.uuid(),
@@ -39,6 +44,9 @@ export const flowSummaryRowSchema = z.object({
   created_at: timestamp,
 });
 export type FlowSummaryRow = z.infer<typeof flowSummaryRowSchema>;
+
+export const flowListRowSchema = flowSummaryRowSchema.extend({ flow_spec: z.unknown().nullable() });
+export type FlowListRow = z.infer<typeof flowListRowSchema>;
 
 export const flowDetailRowSchema = flowSummaryRowSchema.extend({
   flow_spec: z.unknown().nullable(),
@@ -54,6 +62,8 @@ export interface FlowLinks {
   analysisId: string;
   projectId: string;
   repoFullName: string;
+  /** Phase 3c: the recommendation's category (null column → "other"). */
+  category: AutomationCategory;
 }
 
 function failed(what: string, error: { code?: string } | null): never {
@@ -90,9 +100,21 @@ export async function linksForFlows(
   if (rows.length === 0) return out;
   const supabase = await createClient();
   const recIds = [...new Set(rows.map((row) => row.recommendation_id))];
-  const recs = await supabase.from("recommendations").select("id, analysis_id").eq("user_id", userId).in("id", recIds);
+  const recs = await supabase
+    .from("recommendations")
+    .select("id, analysis_id, category")
+    .eq("user_id", userId)
+    .in("id", recIds);
   if (recs.error !== null) failed("recommendations select", recs.error);
-  const recRows = z.array(z.object({ id: z.uuid(), analysis_id: z.uuid() })).parse(recs.data ?? []);
+  const recRows = z
+    .array(
+      z.object({
+        id: z.uuid(),
+        analysis_id: z.uuid(),
+        category: automationCategorySchema.catch("other"),
+      }),
+    )
+    .parse(recs.data ?? []);
   const analysisIds = [...new Set(recRows.map((row) => row.analysis_id))];
   if (analysisIds.length === 0) return out;
   const analyses = await supabase
@@ -113,6 +135,7 @@ export async function linksForFlows(
   const projectRows = z.array(z.object({ id: z.uuid(), repo_full_name: z.string() })).parse(projects.data ?? []);
 
   const analysisOf = new Map(recRows.map((row) => [row.id, row.analysis_id]));
+  const categoryOf = new Map(recRows.map((row) => [row.id, row.category]));
   const projectOf = new Map(analysisRows.map((row) => [row.id, row.project_id]));
   const repoOf = new Map(projectRows.map((row) => [row.id, row.repo_full_name]));
   for (const row of rows) {
@@ -120,10 +143,22 @@ export async function linksForFlows(
     const projectId = analysisId === undefined ? undefined : projectOf.get(analysisId);
     const repoFullName = projectId === undefined ? undefined : repoOf.get(projectId);
     if (analysisId !== undefined && projectId !== undefined && repoFullName !== undefined) {
-      out.set(row.id, { analysisId, projectId, repoFullName });
+      out.set(row.id, {
+        analysisId,
+        projectId,
+        repoFullName,
+        category: categoryOf.get(row.recommendation_id) ?? "other",
+      });
     }
   }
   return out;
+}
+
+/** Phase 3c (D-73): the computed size level of a ready flow; null otherwise or when the spec is unreadable. */
+export function summarySize(row: Pick<FlowListRow, "status" | "flow_spec">): AutomationSize | null {
+  if (row.status !== "ready") return null;
+  const parsed = flowSpecSchema.safeParse(row.flow_spec);
+  return parsed.success ? flowSize(parsed.data).level : null;
 }
 
 /** GET /api/flows: the user's flows, newest first, at most 20. */
@@ -131,12 +166,12 @@ export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("flows")
-    .select(FLOW_SUMMARY_COLUMNS)
+    .select(FLOW_LIST_COLUMNS)
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
     .limit(FLOWS_LIST_LIMIT);
   if (error !== null) failed("flows select", error);
-  const rows = z.array(flowSummaryRowSchema).parse(data ?? []);
+  const rows = z.array(flowListRowSchema).parse(data ?? []);
   const links = await linksForFlows(userId, rows);
   const out: FlowSummary[] = [];
   for (const row of rows) {
@@ -152,10 +187,8 @@ export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> 
       status: row.status,
       errorCode: parseJobErrorCode(row.error_code),
       createdAt: toIso(row.created_at),
-      // TEMPORARY (Phase 3c item 1): category comes from the recommendation and
-      // size from flowSize(spec) once the migration and src/lib/explain land.
-      category: "other",
-      size: null,
+      category: link.category,
+      size: summarySize(row),
     });
   }
   return out;

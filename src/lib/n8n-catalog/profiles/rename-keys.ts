@@ -1,8 +1,9 @@
 import { z } from "zod";
 
+import { fieldList } from "@/lib/explain/text";
 import { fieldNameSchema, fieldPathSchema } from "@/lib/flowspec/values";
 
-import { defineProfile, one, unnamed } from "./types";
+import { defineProfile, one, plain, unnamed } from "./types";
 
 export const renameKeysProfile = defineProfile({
   name: "renameKeys",
@@ -22,5 +23,6 @@ export const renameKeysProfile = defineProfile({
   toParameters: (params) => ({
     keys: { key: params.keys.map((item) => ({ currentKey: item.from, newKey: item.to })) },
   }),
+  explain: (params) => plain(`Renames ${fieldList(params.keys.map((item) => `${item.from} to ${item.to}`))}.`),
   promptReference: "renameKeys: renames fields. params: { keys: { from: FieldPath, to: FieldName }[1..20] }",
 });

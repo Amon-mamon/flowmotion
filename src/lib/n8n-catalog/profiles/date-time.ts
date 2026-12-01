@@ -1,8 +1,9 @@
 import { z } from "zod";
 
+import { placeholderRoles, textPreview } from "@/lib/explain/text";
 import { fieldNameSchema, valueSchema } from "@/lib/flowspec/values";
 
-import { asString, defineProfile, one, unnamed, type N8nParameters } from "./types";
+import { asString, defineProfile, one, plain, unnamed, type N8nParameters } from "./types";
 
 const FORMATS = ["yyyy-MM-dd", "yyyy-MM-dd HH:mm", "iso"] as const;
 
@@ -40,6 +41,15 @@ export const dateTimeProfile = defineProfile({
     parameters.outputFieldName = params.as;
     parameters.options = {};
     return parameters;
+  },
+  explain: (params) => {
+    if (params.operation === "now") return plain(`Writes the current date and time into the field ${params.as}.`);
+    const format = params.format === "iso" ? "an ISO date" : params.format;
+    return {
+      text: `Formats ${textPreview(params.value)} as ${format} into the field ${params.as}.`,
+      effect: null,
+      placeholders: placeholderRoles([], [params.value]),
+    };
   },
   promptReference:
     'dateTime: adds a date field. params: { operation: "now", as: FieldName } or { operation: "format", value: Value, format: "yyyy-MM-dd" | "yyyy-MM-dd HH:mm" | "iso", as: FieldName }',

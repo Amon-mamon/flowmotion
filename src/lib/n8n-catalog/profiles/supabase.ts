@@ -1,4 +1,4 @@
-import { SQL_REFERENCE, sqlParamsSchema } from "./sql";
+import { SQL_REFERENCE, sqlParamsSchema, explainSql } from "./sql";
 import { asString, defineProfile, one, unnamed, type N8nParameters } from "./types";
 
 export const supabaseProfile = defineProfile({
@@ -32,5 +32,6 @@ export const supabaseProfile = defineProfile({
       filterType: "none",
     };
   },
+  explain: (params) => explainSql(params, "Supabase"),
   promptReference: `supabase: inserts a row or selects rows in Supabase (credential: Supabase). ${SQL_REFERENCE}`,
 });

@@ -261,7 +261,13 @@ describe("parseDrafts (model output Zod validation)", () => {
   });
 
   it("zero surviving drafts is not a failure", () => {
-    expect(parseDrafts("[]", sent)).toEqual({ drafts: [], dropped: 0, droppedUnknownNodeTypes: 0, droppedOverCap: 0 });
+    expect(parseDrafts("[]", sent)).toEqual({
+      drafts: [],
+      dropped: 0,
+      droppedUnknownNodeTypes: 0,
+      droppedOverCap: 0,
+      howItWorksDropped: 0,
+    });
   });
 
   it("whole-array failure → ModelOutputInvalidError", () => {

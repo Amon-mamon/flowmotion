@@ -423,6 +423,7 @@ async function runAiCall(ctx: StepContext, model: AnalysisModel, callSignal: Abo
     dropped: drafts.dropped,
     droppedOverCap: drafts.droppedOverCap,
     droppedUnknownNodeTypes: drafts.droppedUnknownNodeTypes,
+    howItWorksDropped: drafts.howItWorksDropped,
   });
   return {
     kind: "next",
@@ -451,6 +452,9 @@ export async function stepPersist(ctx: StepContext): Promise<StepOutcome> {
     node_types: draft.node_types,
     rationale: draft.rationale,
     estimated_tokens: estimateRecommendationTokens(draft.source_files, state.snippetChars),
+    category: draft.category,
+    size_estimate: draft.size_estimate,
+    how_it_works: draft.how_it_works,
   }));
   assertActive(ctx);
   await deps.db.replaceRecommendations(analysis.id, analysis.user_id, rows);

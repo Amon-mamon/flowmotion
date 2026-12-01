@@ -78,6 +78,14 @@ export function deriveDrafts(prompt: string): unknown[] {
       risk_level: "low",
       node_types: ["n8n-nodes-base.webhook", "n8n-nodes-base.respondToWebhook", "n8n-nodes-base.slack"],
       rationale: "The repository handles webhook requests, so mirroring them to Slack gives quick visibility.",
+      category: "notifications",
+      size_estimate: "quick",
+      how_it_works: {
+        trigger: "Starts when your app sends a webhook event.",
+        steps: ["Receive the event from your app.", "Answer your app right away.", "Post a short summary to Slack."],
+        requirements: ["A Slack workspace", "A channel for the alerts"],
+        benefit: "Your team sees important events as they happen.",
+      },
     });
   }
   if (has("schedule")) {
@@ -91,6 +99,14 @@ export function deriveDrafts(prompt: string): unknown[] {
       risk_level: "low",
       node_types: ["n8n-nodes-base.scheduleTrigger", "n8n-nodes-base.httpRequest", "n8n-nodes-base.emailSend"],
       rationale: "Scheduled jobs exist in the repository, so a scheduled report fits the current setup.",
+      category: "reports",
+      size_estimate: "standard",
+      how_it_works: {
+        trigger: "Starts every morning on a schedule.",
+        steps: ["Call your app's status endpoint.", "Collect the results.", "Email a short report."],
+        requirements: ["An email account for sending"],
+        benefit: "You get a daily picture of your app without checking by hand.",
+      },
     });
   }
   if (has("db_write")) {
@@ -104,6 +120,14 @@ export function deriveDrafts(prompt: string): unknown[] {
       risk_level: "medium",
       node_types: ["n8n-nodes-base.webhook", "n8n-nodes-base.set", "n8n-nodes-base.googleSheets"],
       rationale: "The code writes to the database, and a sheet export is a common reporting need.",
+      category: "data_sync",
+      size_estimate: "quick",
+      how_it_works: {
+        trigger: "Starts when your app saves a new record.",
+        steps: ["Receive the new record.", "Pick the fields to keep.", "Add a row to your Google Sheet."],
+        requirements: ["A Google account", "A spreadsheet to write to"],
+        benefit: "Your reporting sheet stays up to date by itself.",
+      },
     });
   }
   drafts.push({
@@ -116,6 +140,14 @@ export function deriveDrafts(prompt: string): unknown[] {
     risk_level: "low",
     node_types: ["n8n-nodes-base.manualTrigger", "n8n-nodes-base.httpRequest", "n8n-nodes-base.if"],
     rationale: "A manual check is useful for every web project and needs no credentials.",
+    category: "monitoring",
+    size_estimate: "quick",
+    how_it_works: {
+      trigger: "Starts when you click run in n8n.",
+      steps: ["Call your app's public address.", "Check the response status.", "Show whether the check passed."],
+      requirements: [],
+      benefit: "A quick way to confirm your app is up.",
+    },
   });
   return drafts;
 }

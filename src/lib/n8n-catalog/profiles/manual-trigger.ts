@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { defineProfile, one, unnamed } from "./types";
+import { defineProfile, one, plain, unnamed } from "./types";
 
 export const manualTriggerProfile = defineProfile({
   name: "manualTrigger",
@@ -13,5 +13,6 @@ export const manualTriggerProfile = defineProfile({
   credential: null,
   paramsSchema: z.strictObject({}),
   toParameters: () => ({}),
+  explain: () => plain("Starts when you click Execute workflow in n8n."),
   promptReference: "manualTrigger: starts the flow by hand. params: {}",
 });

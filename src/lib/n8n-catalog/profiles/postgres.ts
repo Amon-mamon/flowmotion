@@ -1,5 +1,5 @@
 import { defineBelowColumns } from "./mapping";
-import { SQL_REFERENCE, sqlParamsSchema } from "./sql";
+import { SQL_REFERENCE, sqlParamsSchema, explainSql } from "./sql";
 import { defineProfile, locator, one, unnamed } from "./types";
 
 export const postgresProfile = defineProfile({
@@ -23,5 +23,6 @@ export const postgresProfile = defineProfile({
     }
     return { ...base, returnAll: false, limit: params.limit, options: {} };
   },
+  explain: (params) => explainSql(params, "Postgres"),
   promptReference: `postgres: inserts a row or selects rows (credential: Postgres). ${SQL_REFERENCE}`,
 });

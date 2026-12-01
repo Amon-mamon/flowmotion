@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { placeholderRoles, textPreview } from "@/lib/explain/text";
 import { placeholderSchema, textSchema } from "@/lib/flowspec/values";
 
 import { defineProfile, locator, one, unnamed } from "./types";
@@ -28,6 +29,17 @@ export const githubProfile = defineProfile({
     body: params.body,
     labels: [],
     assignees: [],
+  }),
+  explain: (params) => ({
+    text: `Opens an issue titled ${textPreview(params.title)} in your GitHub repository ${params.owner}/${params.repo}.`,
+    effect: { kind: "writesData", target: `GitHub issues in ${params.owner}/${params.repo}` },
+    placeholders: placeholderRoles(
+      [
+        { token: params.owner, role: "The GitHub account or organization" },
+        { token: params.repo, role: "The GitHub repository name" },
+      ],
+      [params.title, params.body],
+    ),
   }),
   promptReference:
     "github: creates an issue (credential: GitHub). params: { owner: Placeholder, repo: Placeholder, title: Text, body: Text }",

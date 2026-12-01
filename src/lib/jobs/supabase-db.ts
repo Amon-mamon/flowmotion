@@ -20,6 +20,7 @@ import {
 import type { MaskedFinding } from "@/lib/security/secret-scanner";
 import { analysisStatusSchema } from "@/schemas/analysis";
 import { flowStatusSchema } from "@/schemas/flow";
+import { automationCategorySchema, howItWorksSchema } from "@/schemas/recommendation";
 
 /**
  * WorkerDb over a service-role Supabase client. Runtime-neutral (used by the
@@ -62,6 +63,9 @@ const recommendationRefSchema = z.object({
   required_credentials: z.array(z.string()),
   rationale: z.string(),
   source_files: z.array(z.string()),
+  // Phase 3c (D-74): re-parsed on read; anything unexpected becomes null.
+  category: automationCategorySchema.nullable().catch(null),
+  how_it_works: howItWorksSchema.nullable().catch(null),
 });
 
 const analysisContextSchema = z.object({
@@ -197,7 +201,7 @@ export function createSupabaseWorkerDb(client: SupabaseClient): WorkerDb {
       const { data, error } = await client
         .from("recommendations")
         .select(
-          "id, analysis_id, user_id, title, description, trigger_kind, node_types, required_credentials, rationale, source_files",
+          "id, analysis_id, user_id, title, description, trigger_kind, node_types, required_credentials, rationale, source_files, category, how_it_works",
         )
         .eq("id", id)
         .maybeSingle();

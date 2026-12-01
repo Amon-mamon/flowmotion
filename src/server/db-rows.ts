@@ -16,6 +16,9 @@ import type { Installation } from "@/schemas/github";
 import type { Profile } from "@/schemas/profile";
 import {
   recommendationStatusSchema,
+  automationCategorySchema,
+  automationSizeSchema,
+  howItWorksSchema,
   riskLevelSchema,
   triggerKindSchema,
   type Recommendation,
@@ -239,7 +242,7 @@ export function toFindingDto(row: FindingRow): Finding {
 }
 
 export const RECOMMENDATION_COLUMNS =
-  "id, analysis_id, title, description, trigger_kind, confidence, source_files, required_credentials, risk_level, node_types, rationale, estimated_tokens, status";
+  "id, analysis_id, title, description, trigger_kind, confidence, source_files, required_credentials, risk_level, node_types, rationale, estimated_tokens, status, category, size_estimate, how_it_works";
 
 export const recommendationRowSchema = z.object({
   id: z.uuid(),
@@ -255,6 +258,10 @@ export const recommendationRowSchema = z.object({
   rationale: z.string(),
   estimated_tokens: z.number().int().nonnegative(),
   status: recommendationStatusSchema,
+  // Phase 3c (D-72..D-74): null for rows written before the migration.
+  category: z.string().nullable().optional(),
+  size_estimate: z.string().nullable().optional(),
+  how_it_works: z.unknown().optional(),
 });
 export type RecommendationRow = z.infer<typeof recommendationRowSchema>;
 
@@ -291,11 +298,9 @@ export function toRecommendationDto(row: RecommendationRow, newest?: NewestFlow)
     rationale: row.rationale,
     estimatedTokens: row.estimated_tokens,
     ...deriveRecommendationStatus(newest),
-    // TEMPORARY (Phase 3c item 1): the category / size_estimate / how_it_works
-    // columns arrive with the Phase 3c migration (item 2/3). Until then every
-    // row reads like a legacy row: "other", no size estimate, no "How it works".
-    category: "other",
-    sizeEstimate: null,
-    howItWorks: null,
+    // Phase 3c: null category → "other"; size and how_it_works re-parsed, failure → null.
+    category: automationCategorySchema.catch("other").parse(row.category ?? "other"),
+    sizeEstimate: automationSizeSchema.nullable().catch(null).parse(row.size_estimate ?? null),
+    howItWorks: howItWorksSchema.nullable().catch(null).parse(row.how_it_works ?? null),
   };
 }

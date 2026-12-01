@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { placeholderRoles, textPreview } from "@/lib/explain/text";
 import { placeholderSchema, textSchema } from "@/lib/flowspec/values";
 
 import { defineProfile, one, unnamed } from "./types";
@@ -22,6 +23,14 @@ export const gmailProfile = defineProfile({
     emailType: "text",
     message: params.message,
     options: {},
+  }),
+  explain: (params) => ({
+    text: `Sends an email from your Gmail account to ${params.to} with the subject ${textPreview(params.subject)}.`,
+    effect: { kind: "sendsMessages", target: `Gmail to ${params.to}` },
+    placeholders: placeholderRoles(
+      [{ token: params.to, role: "The recipient email address" }],
+      [params.subject, params.message],
+    ),
   }),
   promptReference:
     "gmail: sends an email through Gmail (credential: Google). params: { to: Placeholder, subject: Text, message: Text }",

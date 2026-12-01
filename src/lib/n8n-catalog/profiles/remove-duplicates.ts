@@ -1,8 +1,9 @@
 import { z } from "zod";
 
+import { fieldList } from "@/lib/explain/text";
 import { fieldPathSchema } from "@/lib/flowspec/values";
 
-import { defineProfile, one, unnamed, type N8nParameters } from "./types";
+import { defineProfile, one, plain, unnamed, type N8nParameters } from "./types";
 
 export const removeDuplicatesProfile = defineProfile({
   name: "removeDuplicates",
@@ -25,6 +26,12 @@ export const removeDuplicatesProfile = defineProfile({
     parameters.options = {};
     return parameters;
   },
+  explain: (params) =>
+    plain(
+      params.fields.length === 0
+        ? "Removes items that are exact duplicates."
+        : `Removes items that repeat the same ${fieldList(params.fields)}.`,
+    ),
   promptReference:
     "removeDuplicates: drops duplicate items. params: { fields: FieldPath[0..10] } (empty = compare all fields)",
 });

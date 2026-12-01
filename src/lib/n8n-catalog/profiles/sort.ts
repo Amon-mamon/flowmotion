@@ -1,8 +1,9 @@
 import { z } from "zod";
 
+import { fieldList } from "@/lib/explain/text";
 import { fieldPathSchema } from "@/lib/flowspec/values";
 
-import { defineProfile, one, unnamed } from "./types";
+import { defineProfile, one, plain, unnamed } from "./types";
 
 export const sortProfile = defineProfile({
   name: "sort",
@@ -29,5 +30,9 @@ export const sortProfile = defineProfile({
     },
     options: {},
   }),
+  explain: (params) =>
+    plain(
+      `Sorts the items by ${fieldList(params.by.map((item) => `${item.field} (${item.order === "asc" ? "ascending" : "descending"})`))}.`,
+    ),
   promptReference: 'sort: sorts items. params: { by: { field: FieldPath, order: "asc" | "desc" }[1..3] }',
 });

@@ -22,6 +22,7 @@ import type {
   WorkerGitHub,
 } from "@/lib/jobs/types";
 import type { MaskedFinding } from "@/lib/security/secret-scanner";
+import type { AutomationCategory, HowItWorks } from "@/schemas/recommendation";
 
 export const USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 export const PROJECT = "33333333-3333-4333-8333-333333333333";
@@ -211,6 +212,8 @@ export class FakeWorkerDb implements WorkerDb {
       installationRowId?: string | null;
       step?: string;
       state?: Record<string, unknown>;
+      category?: AutomationCategory | null;
+      howItWorks?: HowItWorks | null;
     } = {},
   ) {
     this.seed({
@@ -237,6 +240,8 @@ export class FakeWorkerDb implements WorkerDb {
       required_credentials: ["Slack"],
       rationale: "The repository receives order webhooks.",
       source_files: options.sourceFiles ?? [],
+      category: options.category ?? null,
+      how_it_works: options.howItWorks ?? null,
     });
     this.flows.set(FLOW, {
       id: FLOW,

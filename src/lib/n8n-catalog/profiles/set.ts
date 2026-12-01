@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { fieldList, placeholderRoles } from "@/lib/explain/text";
 import { pairSchema, uniqueNames } from "@/lib/flowspec/values";
 
 import { defineProfile, one, stableId, unnamed } from "./types";
@@ -29,6 +30,13 @@ export const setProfile = defineProfile({
     },
     includeOtherFields: params.keepOtherFields,
     options: {},
+  }),
+  explain: (params) => ({
+    text:
+      `Sets the fields ${fieldList(params.fields.map((field) => field.name))}` +
+      (params.keepOtherFields ? " and keeps all other fields." : " and drops all other fields."),
+    effect: null,
+    placeholders: placeholderRoles([], params.fields.map((field) => field.value)),
   }),
   promptReference:
     "set: adds or edits fields on each item. params: { fields: Pair[1..20], keepOtherFields: boolean }",

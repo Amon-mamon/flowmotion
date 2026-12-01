@@ -1,8 +1,9 @@
 import { z } from "zod";
 
+import { fieldList } from "@/lib/explain/text";
 import { fieldNameSchema, textSchema, uniqueNames } from "@/lib/flowspec/values";
 
-import { defineProfile, one, unnamed } from "./types";
+import { defineProfile, one, plain, unnamed } from "./types";
 
 /**
  * `LiteralPair` (D-52, OQ-29 / S3a-7): the reply is one JSON text at the
@@ -40,6 +41,12 @@ export const respondToWebhookProfile = defineProfile({
     responseBody: `{${params.body.map((pair) => `${JSON.stringify(pair.name)}: ${JSON.stringify(pair.value)}`).join(", ")}}`,
     options: { responseCode: params.statusCode },
   }),
+  explain: (params) =>
+    plain(
+      `Answers the caller with status ${params.statusCode}` +
+        (params.body.length > 0 ? ` and the fields ${fieldList(params.body.map((pair) => pair.name))}` : "") +
+        ".",
+    ),
   promptReference:
     'respondToWebhook: replies to the webhook caller with fixed JSON; only in a flow whose webhook has respond "respondNode". params: { statusCode: integer 200..599, body: LiteralPair[0..20] } where LiteralPair = { name: FieldName, value: text without "{{" | number | boolean } (literal values only, never expressions)',
 });

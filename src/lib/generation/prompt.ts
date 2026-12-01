@@ -9,6 +9,7 @@ import {
 import type { FeedbackEntry, FeedbackRule } from "@/lib/jobs/types";
 import { buildNodeReference } from "@/lib/n8n-catalog/profiles";
 import { SIGNAL_KINDS, type Signal } from "@/schemas/analysis";
+import type { AutomationCategory, HowItWorks } from "@/schemas/recommendation";
 
 /**
  * Prompt assembly for the generation `ai` step (contract section 4
@@ -141,6 +142,9 @@ export interface GenerationRecommendation {
   required_credentials: readonly string[];
   rationale: string;
   source_files: readonly string[];
+  /** Phase 3c (D-74): sent only when not null, so the flow matches what the user read. */
+  category?: AutomationCategory | null;
+  how_it_works?: HowItWorks | null;
 }
 
 export interface GenerationSnippet {
@@ -216,6 +220,8 @@ function recommendationBlock(rec: GenerationRecommendation): string {
     required_credentials: rec.required_credentials,
     rationale: rec.rationale,
     source_files: rec.source_files,
+    ...(rec.category !== undefined && rec.category !== null ? { category: rec.category } : {}),
+    ...(rec.how_it_works !== undefined && rec.how_it_works !== null ? { how_it_works: rec.how_it_works } : {}),
   };
   return `<recommendation>\n${safeJson(fields)}\n</recommendation>\n`;
 }

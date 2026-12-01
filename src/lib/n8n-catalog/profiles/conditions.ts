@@ -61,3 +61,8 @@ export function filterParameter(conditions: readonly Condition[], combine: "and"
 
 export const CONDITION_REFERENCE =
   'Condition = { left: Value, op: "equals" | "notEquals" | "contains" | "notContains" | "gt" | "gte" | "lt" | "lte" | "exists" | "notExists" | "isTrue" | "isFalse", right?: Value } (right is required except for exists, notExists, isTrue, isFalse)';
+
+/** The `Value`s of the conditions, for placeholder roles (D-75). */
+export function conditionTexts(conditions: readonly Condition[]): (string | number | boolean | undefined)[] {
+  return conditions.flatMap((condition) => [condition.left, condition.right]);
+}
