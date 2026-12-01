@@ -17,7 +17,7 @@ import {
 import { useSignOut } from "@/features/auth/queries";
 import { useProfile } from "@/features/profile/queries";
 
-export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
+export function UserMenu({ onNavigate, compact = false }: { onNavigate?: () => void; compact?: boolean }) {
   const profile = useProfile();
   const signOut = useSignOut();
 
@@ -25,7 +25,7 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
     return (
       <div className="flex items-center gap-3 px-2 py-2" aria-busy="true" aria-label="Loading account">
         <Skeleton className="size-8 rounded-full" />
-        <Skeleton className="h-4 w-28" />
+        {compact ? null : <Skeleton className="h-4 w-28" />}
       </div>
     );
   }
@@ -47,7 +47,7 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label="Account menu"
-        className="flex h-12 w-full items-center gap-3 rounded-lg px-2 text-left text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent"
+        className={`flex h-12 w-full items-center gap-3 rounded-lg px-2 text-left ${compact ? "justify-center" : ""} text-sm outline-none hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/50 aria-expanded:bg-sidebar-accent`}
       >
         <span
           aria-hidden="true"
@@ -55,8 +55,8 @@ export function UserMenu({ onNavigate }: { onNavigate?: () => void }) {
         >
           <UserIcon className="size-4" />
         </span>
-        <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-        <ChevronsUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className={compact ? "sr-only" : "min-w-0 flex-1 truncate font-medium"}>{name}</span>
+        {compact ? null : <ChevronsUpDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="w-56">
         {/* Base UI requires Menu.GroupLabel to sit inside a Menu.Group. */}

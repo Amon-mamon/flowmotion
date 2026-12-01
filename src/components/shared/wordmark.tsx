@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { FlowMark } from "@/components/shared/flow-mark";
 import { cn } from "@/lib/utils";
 
 export function Wordmark({ href = "/", className }: { href?: string; className?: string }) {
@@ -11,7 +12,7 @@ export function Wordmark({ href = "/", className }: { href?: string; className?:
         className,
       )}
     >
-      <span aria-hidden="true" className="inline-block size-3 rounded-sm bg-primary" />
+      <FlowMark />
       Flow Motion
     </Link>
   );

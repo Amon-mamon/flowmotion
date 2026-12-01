@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 let pathname = "/integrations";
@@ -8,7 +8,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { profile } from "@/features/profile/fixtures";
-import { SidebarContent } from "@/features/shell/sidebar";
+import { SIDEBAR_COPY, SidebarContent } from "@/features/shell/sidebar";
 import { mockFetch, ok, renderWithQuery } from "@/features/test-utils/render";
 
 afterEach(() => {
@@ -69,5 +69,42 @@ describe("Sidebar (Phase 2e-ui item 2)", () => {
   it("Flows is not active elsewhere", () => {
     const nav = renderSidebar();
     expect(within(nav).getByRole("link", { name: "Flows" })).not.toHaveAttribute("aria-current");
+  });
+});
+
+describe("Sidebar collapse toggle (owner request 2026-12-01)", () => {
+  function renderWith(props: { collapsed?: boolean; onToggleCollapsed?: () => void }) {
+    mockFetch([{ match: (u) => u === "/api/profile", respond: () => ok(profile) }]);
+    renderWithQuery(<SidebarContent {...props} />);
+    return screen.getByRole("navigation", { name: "Main" });
+  }
+
+  it("shows no toggle in the mobile sheet (no handler)", () => {
+    renderWith({});
+    expect(screen.queryByRole("button", { name: SIDEBAR_COPY.collapse })).toBeNull();
+    expect(screen.queryByRole("button", { name: SIDEBAR_COPY.expand })).toBeNull();
+  });
+
+  it("expanded: wordmark plus a collapse button that calls the handler", () => {
+    const onToggle = vi.fn();
+    renderWith({ onToggleCollapsed: onToggle });
+    expect(screen.getByRole("link", { name: "Flow Motion" })).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: SIDEBAR_COPY.collapse });
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(button);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it("collapsed: the Flow Motion mark is the expand button and labels stay readable to screen readers", () => {
+    const onToggle = vi.fn();
+    const nav = renderWith({ collapsed: true, onToggleCollapsed: onToggle });
+    const button = screen.getByRole("button", { name: SIDEBAR_COPY.expand });
+    expect(button.querySelector("[data-flow-mark]")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "Flow Motion" })).toBeNull();
+    const link = within(nav).getByRole("link", { name: "Flows" });
+    expect(link).toHaveAttribute("title", "Flows");
+    expect(within(link).getByText("Flows")).toHaveClass("sr-only");
+    fireEvent.click(button);
+    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 });
