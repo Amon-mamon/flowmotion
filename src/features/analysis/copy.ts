@@ -34,6 +34,8 @@ export const COPY = {
   /** exact (design.md, empty states) */
   noFindings: "No secrets found in the files we read.",
   noSignals: "No automation signals found.",
+  signalsShowAll: (count: number) => `Show all (${count})`,
+  signalsShowLess: "Show less",
   noRecommendations: "No automations found",
   notAnalyzed: "Not analyzed yet",
 } as const;
