@@ -1,6 +1,22 @@
-# README-RESUME — where Flow Motion stopped (2026-11-25)
+# README-RESUME — where Flow Motion stopped (2026-12-02)
 
 Open this file first in a new Claude Code session, then paste the prompt at the bottom.
+
+## Where we are (2026-12-02) — START HERE NEXT SESSION
+
+**Done since 2026-11-28:** Phase 3b (generation + export, reviews 0 high/medium, fixes done), Flows page (D-61), Phase 3c (categories, size, "How it works", flow explanation panel, "Review before export" with reads/replies/public-webhook notice; reviews and re-checks 0 high/medium), signal map, collapsible sidebar + FlowMark, landing: 3D tried and dropped (D-90), original hero restored with smoother animation, scroll lag fixed, 3D packages removed. cross-spawn advisory accepted until 2026-12-12 (D-89).
+
+**Open small items:** S3cR-1 (model-text regex slow on long space runs, backend low); cross-spawn `overrides` pin on/after 2026-12-12; landing L3 (story section as animated SVG, bento, final CTA) not built; worker deploy to Supabase + Anthropic key (live site Analyze/Generate) not done.
+
+**NEXT TOPIC (owner, 2026-12-01/02): "Flow updates" — keep generated flows in sync when the repo changes.** Owner decisions:
+1. When a push changes a flow's source files, the user gets an **in-app notification** that an automation they generated has an update, and the recommendation card / flow shows an **"Update flow"** action (instead of, or next to, "Generate flow"). No email for now.
+2. An update **counts against the daily flow limit** (same work as generating).
+3. **Suggest new automations** when new features appear in the code — **yes, but connected**: updates and related new suggestions must stay linked to the original flow as **versions** (v1, v2, …), so the first exported version is never wrecked or orphaned and stays downloadable.
+4. Notifications in-app only (answered with 1).
+Coordinator proposal already agreed in outline: push webhook marks affected flows "Update available" with the changed file and time; "Update flow" regenerates using the previous version as context so unchanged parts stay stable; "What changed" view (added/removed/changed nodes on the canvas + plain-language summary built by our code); version history with commit SHA; a "Check for updates" button for localhost (GitHub webhooks cannot reach it); direct push into the user's n8n stays NOT READY (`n8n.md`). Estimate 500-700k tokens (7-10% weekly), UI parts can go to OpenCode.
+**Next step:** run the architect to scope this phase (data model for flow versions and update status, notification model, contract, design copy), then backend + OpenCode UI, then reviews.
+
+**Pricing (planning only, `subscription.md` is NOT READY):** subscription, no one-time payment. Draft tiers: Free (1 repo, 3 flows/month), Pro $19-29/month (5 repos, 50 flows, automatic change detection + flow updates, version history), Team/Agency $79-99/month (20+ repos, seats), bring-your-own-AI-key discount 30-40%, yearly = 2 months free. Flow updates are the reason to keep paying monthly.
 
 ## Where we are
 
@@ -40,7 +56,7 @@ The code reviewer accepted every backend deviation listed in `docs/requests.md` 
 
 **Build order (D-46, 2026-11-27):** Phase 3a review fixes → Phase 3b → Phase 2e own AI key. Everything deferred or not built is listed in `BACKLOG.md`.
 
-## Where we are (2026-11-28) — START HERE NEXT SESSION
+## Where we were (2026-11-28)
 - **Done today:** landing motion identity (`2cbc9cf`), OpenCode set up as a worker (`6a91133`; tasks OC-1..OC-3 accepted, then its free quota ran out), Phase 3a review fixes (frontend by OpenCode, backend by Claude, three review rounds), Phase 3b UI OC-4..OC-7 behind the gate (`300d032`). **Phase 3a is complete.**
 - **Next:** Phase 3b backend items 1-9 (contract section 11 "Phase 3b"), Claude backend + code and security review; the owner applies `supabase/migrations/20261126000000_phase3_flows.sql` when it exists; then OC-8 opens the Generate gate; then the owner's first real-browser check (Generate a flow, click canvas nodes, export). Estimated 12-18% of weekly usage.
 - **OpenCode:** free quota exhausted on 2026-11-28. To reuse it: wait for the reset, connect OpenRouter (`opencode auth login`), or OpenCode Go. Board: `docs/opencode-tasks.md`.
