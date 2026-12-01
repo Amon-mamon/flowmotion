@@ -1,10 +1,11 @@
 "use client";
 
-import { useInView } from "motion/react";
+import { motion, useScroll, useTransform } from "motion/react";
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type RefObject } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 
 import { HERO } from "@/features/marketing/copy";
+import { HeroNodes } from "@/features/marketing/components/hero-nodes";
 import { Magnetic } from "@/features/marketing/components/magnetic";
 import {
   containerClass,
@@ -12,24 +13,34 @@ import {
   secondaryButtonClass,
   Tag,
 } from "@/features/marketing/components/primitives";
-import { DESKTOP_QUERY, FINE_POINTER_QUERY, useMediaQuery, useMounted } from "@/features/marketing/hooks";
-import { HeroGraphFallback } from "@/features/marketing/three/fallback";
-import { hasWebGL, loadHeroScene, whenIdle, type HeroSceneProps } from "@/features/marketing/three/gate";
-import { TUNING } from "@/features/marketing/three/tuning";
-import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
+import {
+  FINE_POINTER_QUERY,
+  useMediaQuery,
+  useMotionAllowed,
+  useMounted,
+  WIDE_QUERY,
+} from "@/features/marketing/hooks";
+import { AnalysisPreview } from "@/features/marketing/previews/parts";
+import { ProductFrame } from "@/features/marketing/previews/preview-root";
 
 /**
- * Hero (design.md "Landing 3D redesign" item 3): centred copy on the
- * background grid (real HTML, the LCP), then the scene box with the living
- * flow graph. The box shows the static SVG graph on the server and first
- * paint; after mount, when the 3D gate passes (768 px and up, reduced motion
- * off, WebGL available), the 3D scene chunk is imported when the browser is
- * idle and fades in over the fallback. The box carries the flow line's
- * output handle (`data-flow-handle`).
+ * Hero (design.md item 2): centred copy on the background grid, then the
+ * analysis preview in a product frame on the one accent glow. The frame
+ * carries the flow line's output handle (`data-flow-handle`). From 1280 px
+ * the node chips assemble above the frame as scrolling starts (M6).
  */
 export function Hero() {
   const sectionRef = useRef<HTMLElement>(null);
   const mounted = useMounted();
+  const motionAllowed = useMotionAllowed();
+  const wide = useMediaQuery(WIDE_QUERY);
+  const finePointer = useMediaQuery(FINE_POINTER_QUERY);
+
+  const frame = (
+    <ProductFrame name="hero-analysis" path={HERO.framePath} bodyClassName="p-4 sm:p-6">
+      <AnalysisPreview />
+    </ProductFrame>
+  );
 
   return (
     <section
@@ -42,6 +53,9 @@ export function Hero() {
         aria-hidden="true"
         className="fm-grid-bg absolute inset-0 -z-10 [mask-image:linear-gradient(to_bottom,black_55%,transparent)]"
       />
+      {mounted && wide ? (
+        <HeroNodes heroRef={sectionRef} motionAllowed={motionAllowed} parallax={motionAllowed && finePointer} />
+      ) : null}
       <div className={`${containerClass} flex flex-col items-center pt-20 text-center md:pt-32`}>
         <Tag>{HERO.tag}</Tag>
         <h1
@@ -66,17 +80,13 @@ export function Hero() {
         </div>
       </div>
 
-      <div className={`${containerClass} relative pt-6 pb-20 md:pb-32`}>
+      <div className={`${containerClass} relative pt-16 pb-20 md:pt-24 md:pb-32`}>
         <div
           aria-hidden="true"
           className="fm-hero-glow absolute inset-x-0 top-0 -z-10 mx-auto h-full max-w-[1100px]"
         />
-        <div
-          data-flow-handle=""
-          data-hero-scene-box=""
-          className="relative mx-auto aspect-[2/1] w-full max-w-[1200px] md:max-h-[520px]"
-        >
-          <HeroGraph heroRef={sectionRef} />
+        <div data-flow-handle="" className="relative mx-auto max-w-[1040px]" style={{ perspective: "1200px" }}>
+          {motionAllowed ? <TiltingFrame target={sectionRef}>{frame}</TiltingFrame> : frame}
           {mounted ? <OutputHandle /> : null}
         </div>
       </div>
@@ -84,7 +94,7 @@ export function Hero() {
   );
 }
 
-/** The flow line's output handle: 8 px circle on the scene box's bottom edge, centred. */
+/** The flow line's output handle: 8 px circle on the frame's bottom edge, centred. */
 function OutputHandle() {
   return (
     <span
@@ -95,129 +105,22 @@ function OutputHandle() {
   );
 }
 
-type HeroSceneComponent = ComponentType<HeroSceneProps>;
-
-function subscribeVisibility(onChange: () => void) {
-  document.addEventListener("visibilitychange", onChange);
-  return () => document.removeEventListener("visibilitychange", onChange);
-}
-
-/** True while the tab is visible (false on the server). */
-function usePageVisible(): boolean {
-  return useSyncExternalStore(
-    subscribeVisibility,
-    () => document.visibilityState !== "hidden",
-    () => false,
-  );
-}
-
 /**
- * The 3D gate (design.md item 9): mounted, 768 px and up, reduced motion
- * off, WebGL available, context not lost. If it fails the fallback stays
- * and the scene module is never imported.
+ * Scroll-driven 3D tilt (RM-3). Flat at load and at scroll 0, so nothing
+ * moves without the reader; as the hero scrolls past (progress 0.35 → 1) the
+ * frame leans back under `perspective: 1200px` (rotateX 0 → 10°, scale
+ * 1 → 0.96, pivoting on its bottom edge). Fully reversible; only rendered
+ * with motion allowed, so reduced motion keeps it flat.
  */
-function HeroGraph({ heroRef }: { heroRef: RefObject<HTMLElement | null> }) {
-  const mounted = useMounted();
-  const desktop = useMediaQuery(DESKTOP_QUERY);
-  const reduced = usePrefersReducedMotion();
-  const [contextLost, setContextLost] = useState(false);
-  const gate = mounted && desktop && !reduced && !contextLost && hasWebGL();
-  const [Scene, setScene] = useState<HeroSceneComponent | null>(null);
-
-  useEffect(() => {
-    if (!gate || Scene !== null) return;
-    let cancelled = false;
-    const cancelIdle = whenIdle(() => {
-      loadHeroScene()
-        .then((module) => {
-          if (!cancelled) setScene(() => module.HeroScene);
-        })
-        .catch(() => {
-          // Chunk failed to load: the static graph simply stays.
-        });
-    });
-    return () => {
-      cancelled = true;
-      cancelIdle();
-    };
-  }, [gate, Scene]);
-
-  if (!gate || Scene === null) return <HeroGraphFallback className="absolute inset-0" />;
-  return <SceneLayer Scene={Scene} heroRef={heroRef} onFallback={() => setContextLost(true)} />;
-}
-
-function SceneLayer({
-  Scene,
-  heroRef,
-  onFallback,
-}: {
-  Scene: HeroSceneComponent;
-  heroRef: RefObject<HTMLElement | null>;
-  onFallback: () => void;
-}) {
-  const boxRef = useRef<HTMLDivElement>(null);
-  const inView = useInView(boxRef);
-  const visible = usePageVisible();
-  const finePointer = useMediaQuery(FINE_POINTER_QUERY);
-  const pointer = useRef({ x: 0, y: 0 });
-  const [ready, setReady] = useState(false);
-  const [faded, setFaded] = useState(false);
-
-  // Remove the fallback once the canvas has faded in over it.
-  useEffect(() => {
-    if (!ready) return;
-    const id = window.setTimeout(() => setFaded(true), TUNING.motion.fadeInMs + 50);
-    return () => window.clearTimeout(id);
-  }, [ready]);
-
-  // Mouse parallax input: passive listener on the hero, only while in view
-  // and with a fine hovering pointer.
-  useEffect(() => {
-    const hero = heroRef.current;
-    const current = pointer.current;
-    if (!finePointer || !inView || hero === null) return;
-    let box: DOMRect | null = null;
-    const invalidate = () => {
-      box = null;
-    };
-    const onMove = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse" && event.pointerType !== "pen") return;
-      box ??= hero.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0) return;
-      current.x = Math.max(-1, Math.min(1, ((event.clientX - box.left) / box.width) * 2 - 1));
-      current.y = Math.max(-1, Math.min(1, ((event.clientY - box.top) / box.height) * 2 - 1));
-    };
-    const onLeave = () => {
-      current.x = 0;
-      current.y = 0;
-    };
-    hero.addEventListener("pointerenter", invalidate, { passive: true });
-    hero.addEventListener("pointermove", onMove, { passive: true });
-    hero.addEventListener("pointerleave", onLeave, { passive: true });
-    window.addEventListener("resize", invalidate, { passive: true });
-    window.addEventListener("scroll", invalidate, { passive: true });
-    return () => {
-      hero.removeEventListener("pointerenter", invalidate);
-      hero.removeEventListener("pointermove", onMove);
-      hero.removeEventListener("pointerleave", onLeave);
-      window.removeEventListener("resize", invalidate);
-      window.removeEventListener("scroll", invalidate);
-      onLeave();
-    };
-  }, [finePointer, inView, heroRef]);
-
+function TiltingFrame({ target, children }: { target: RefObject<HTMLElement | null>; children: ReactNode }) {
+  const { scrollYProgress } = useScroll({ target, offset: ["start start", "end start"] });
+  const rotateX = useTransform(scrollYProgress, [0.35, 1], [0, 10], { clamp: true });
+  const scale = useTransform(scrollYProgress, [0.35, 1], [1, 0.96], { clamp: true });
   return (
-    <>
-      {faded ? null : <HeroGraphFallback className="absolute inset-0" />}
-      <div
-        ref={boxRef}
-        aria-hidden="true"
-        data-hero-scene=""
-        className={`pointer-events-none absolute inset-0 transition-opacity ease-out ${ready ? "opacity-100" : "opacity-0"}`}
-        style={{ transitionDuration: `${TUNING.motion.fadeInMs}ms` }}
-      >
-        <Scene pointer={pointer} running={inView && visible} onReady={() => setReady(true)} onFallback={onFallback} />
-      </div>
-    </>
+    // will-change: the frame keeps one GPU layer while it tilts, so scroll
+    // frames only re-composite it instead of re-rasterising the preview.
+    <motion.div data-hero-frame="tilt" className="will-change-transform" style={{ rotateX, scale, transformOrigin: "50% 100%" }}>
+      {children}
+    </motion.div>
   );
 }

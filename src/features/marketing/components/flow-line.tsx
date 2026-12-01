@@ -1,7 +1,7 @@
 "use client";
 
 import { motion, useMotionValue, useScroll, useTransform, type MotionValue } from "motion/react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { createDotLoop } from "@/features/marketing/dot-loop";
 import {
@@ -133,21 +133,33 @@ export function FlowLine({ wrapperRef }: { wrapperRef: RefObject<HTMLDivElement 
 
   return (
     // One 200 ms opacity fade after mount (CSS animation, opacity only).
+    // Performance: the layer is page-tall and its line redraws on every
+    // scroll frame, so it gets its own compositor layer (`will-change`) and
+    // paint containment. Repaints then stay inside this mostly empty layer
+    // instead of re-rasterising the section text and previews around it.
     <div
       data-flow-line={motionAllowed ? "draw" : "static"}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 -z-10 animate-in overflow-hidden duration-200 fade-in-0"
+      className="pointer-events-none absolute inset-0 -z-10 animate-in overflow-hidden duration-200 will-change-transform fade-in-0 [contain:layout_paint]"
     >
-      <svg className="pointer-events-none absolute inset-0 size-full" fill="none" focusable="false">
-        {route !== null && geometry !== null ? (
-          motionAllowed ? (
-            <DrawnFlow route={route} geometry={geometry} desktop={desktop} />
-          ) : (
-            <StaticFlow route={route} desktop={desktop} />
-          )
-        ) : null}
-      </svg>
+      {route !== null && geometry !== null ? (
+        motionAllowed ? (
+          <DrawnFlow route={route} geometry={geometry} desktop={desktop} />
+        ) : (
+          <StaticFlow route={route} desktop={desktop} />
+        )
+      ) : (
+        <FlowSvg />
+      )}
     </div>
+  );
+}
+
+function FlowSvg({ children }: { children?: ReactNode }) {
+  return (
+    <svg className="pointer-events-none absolute inset-0 size-full" fill="none" focusable="false">
+      {children}
+    </svg>
   );
 }
 
@@ -162,11 +174,11 @@ function StaticFlow({ route, desktop }: { route: FlowRoute; desktop: boolean }) 
     store?.setLit(Object.fromEntries(route.nodes.map((n) => [n.id, true])));
   }, [store, route]);
   return (
-    <>
+    <FlowSvg>
       <Track d={route.d} />
       <path d={route.d} stroke="var(--fm-accent)" strokeWidth={desktop ? 1.5 : 1} strokeLinecap="round" />
       <FlowNodes nodes={route.nodes} lit={route.nodes.map(() => true)} pulse={null} desktop={desktop} />
-    </>
+    </FlowSvg>
   );
 }
 
@@ -217,15 +229,17 @@ function DrawnFlow({ route, geometry, desktop }: { route: FlowRoute; geometry: G
 
   return (
     <>
-      <Track d={route.d} />
-      <motion.path
-        d={route.d}
-        stroke="var(--fm-accent)"
-        strokeWidth={desktop ? 1.5 : 1}
-        strokeLinecap="round"
-        style={{ pathLength, opacity: drawnOpacity }}
-      />
-      <FlowNodes nodes={route.nodes} lit={lit} pulse={pulse} desktop={desktop} onPulseEnd={() => setPulse(null)} />
+      <FlowSvg>
+        <Track d={route.d} />
+        <motion.path
+          d={route.d}
+          stroke="var(--fm-accent)"
+          strokeWidth={desktop ? 1.5 : 1}
+          strokeLinecap="round"
+          style={{ pathLength, opacity: drawnOpacity }}
+        />
+        <FlowNodes nodes={route.nodes} lit={lit} pulse={pulse} desktop={desktop} onPulseEnd={() => setPulse(null)} />
+      </FlowSvg>
       <FlowDots key={desktop ? "desktop" : "phone"} geo={geo} drawn={drawn} scrollY={scrollY} desktop={desktop} />
     </>
   );
@@ -293,8 +307,9 @@ export function FlowNodes({
 }
 
 /**
- * Data dots along the visible drawn part. Each frame only sets each dot's
- * transform and opacity from cached numbers; the loop stops while the tab is
+ * Data dots along the visible drawn part. Each dot is an HTML span on its own
+ * compositor layer (not an SVG circle, whose every move repaints the SVG), and
+ * each frame only sets its transform and opacity from cached numbers; the loop stops while the tab is
  * hidden and while there is no visible run, and resumes on scroll.
  */
 function FlowDots({
@@ -309,7 +324,7 @@ function FlowDots({
   desktop: boolean;
 }) {
   const config = desktop ? DOTS.desktop : DOTS.phone;
-  const refs = useRef<(SVGCircleElement | null)[]>([]);
+  const refs = useRef<(HTMLSpanElement | null)[]>([]);
 
   useEffect(() => {
     let travelled = 0;
@@ -326,7 +341,7 @@ function FlowDots({
           return;
         }
         any = true;
-        el.style.transform = `translate(${state.x}px, ${state.y}px)`;
+        el.style.transform = `translate3d(${state.x - config.r}px, ${state.y - config.r}px, 0)`;
         el.style.opacity = String(state.opacity);
       });
       return any;
@@ -344,17 +359,14 @@ function FlowDots({
   return (
     <>
       {Array.from({ length: config.count }, (_, i) => (
-        <circle
+        <span
           key={i}
           ref={(el) => {
             refs.current[i] = el;
           }}
           data-flow-dot=""
-          r={config.r}
-          cx={0}
-          cy={0}
-          fill="var(--fm-accent)"
-          style={{ opacity: 0 }}
+          className="pointer-events-none absolute top-0 left-0 rounded-full bg-primary will-change-transform"
+          style={{ width: config.r * 2, height: config.r * 2, opacity: 0 }}
         />
       ))}
     </>

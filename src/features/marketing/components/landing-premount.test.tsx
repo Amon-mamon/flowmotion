@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("lenis", () => ({
   default: class {
+    raf() {}
     destroy() {}
   },
 }));

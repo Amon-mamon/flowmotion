@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const lenis = vi.hoisted(() => ({ ctor: vi.fn(), scrollTo: vi.fn(), destroy: vi.fn() }));
+const lenis = vi.hoisted(() => ({ ctor: vi.fn(), scrollTo: vi.fn(), destroy: vi.fn(), raf: vi.fn() }));
 
 vi.mock("lenis", () => ({
   default: class {
@@ -10,6 +10,9 @@ vi.mock("lenis", () => ({
     }
     scrollTo(target: unknown, options: unknown) {
       lenis.scrollTo(target, options);
+    }
+    raf(time: number) {
+      lenis.raf(time);
     }
     destroy() {
       lenis.destroy();
@@ -91,7 +94,7 @@ describe("Lenis lifecycle (D-56)", () => {
     const { unmount } = renderLanding();
     expect(lenis.ctor).toHaveBeenCalledTimes(1);
     expect(lenis.ctor).toHaveBeenCalledWith({
-      autoRaf: true,
+      autoRaf: false,
       lerp: 0.1,
       smoothWheel: true,
       syncTouch: false,
@@ -99,6 +102,23 @@ describe("Lenis lifecycle (D-56)", () => {
     });
     unmount();
     expect(lenis.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("is stepped by Motion's frame loop (no second rAF loop) and stops stepping once destroyed", async () => {
+    installMatchMedia({ reduced: false, finePointer: true });
+    lenis.raf.mockClear();
+    const { unmount } = renderLanding();
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 60));
+    });
+    expect(lenis.raf).toHaveBeenCalled();
+    expect(typeof lenis.raf.mock.calls[0]![0]).toBe("number");
+    unmount();
+    lenis.raf.mockClear();
+    await act(async () => {
+      await new Promise<void>((resolve) => setTimeout(resolve, 60));
+    });
+    expect(lenis.raf).not.toHaveBeenCalled();
   });
 
   it("is not mounted by the privacy or terms pages", () => {

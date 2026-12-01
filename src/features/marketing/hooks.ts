@@ -52,3 +52,16 @@ export function useMotionAllowed(): boolean {
 
 /** Landing easing (design.md): cubic-bezier(0.16, 1, 0.3, 1). */
 export const EASE_OUT: [number, number, number, number] = [0.16, 1, 0.3, 1];
+
+/** True while the tab is visible; loops pause while it is hidden. `true` on the server. */
+export function usePageVisible(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (typeof document === "undefined") return () => {};
+      document.addEventListener("visibilitychange", onChange);
+      return () => document.removeEventListener("visibilitychange", onChange);
+    },
+    () => document.visibilityState !== "hidden",
+    () => true,
+  );
+}

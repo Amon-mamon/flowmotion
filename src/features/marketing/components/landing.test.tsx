@@ -5,7 +5,7 @@ import { render, screen, within } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const lenis = vi.hoisted(() => ({ ctor: vi.fn(), scrollTo: vi.fn(), destroy: vi.fn() }));
+const lenis = vi.hoisted(() => ({ ctor: vi.fn(), scrollTo: vi.fn(), destroy: vi.fn(), raf: vi.fn() }));
 const readiness = vi.hoisted(() => ({ live: false }));
 
 vi.mock("lenis", () => ({
@@ -15,6 +15,9 @@ vi.mock("lenis", () => ({
     }
     scrollTo(target: unknown, options: unknown) {
       lenis.scrollTo(target, options);
+    }
+    raf(time: number) {
+      lenis.raf(time);
     }
     destroy() {
       lenis.destroy();
@@ -278,8 +281,8 @@ describe("Product previews", () => {
   it("are aria-hidden, inert, and hold no link, button, or input", () => {
     renderPage();
     const previews = document.querySelectorAll("[data-preview]");
-    // four steps, four feature visuals, security finding (the hero now shows the graph)
-    expect(previews.length).toBeGreaterThanOrEqual(9);
+    // hero, four steps, four feature visuals, security finding
+    expect(previews.length).toBeGreaterThanOrEqual(10);
     for (const preview of previews) {
       const name = preview.getAttribute("data-preview");
       expect(preview, name ?? "").toHaveAttribute("aria-hidden", "true");

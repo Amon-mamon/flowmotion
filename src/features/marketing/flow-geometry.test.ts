@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ALLOWED_NODE_TYPES } from "@/lib/n8n-catalog/allowlist";
@@ -111,52 +114,50 @@ describe("M10 f: the dot loop pauses while the tab is hidden", () => {
     vi.restoreAllMocks();
   });
 
-  it("schedules no frames while hidden and resumes when visible", () => {
+  const frames = (ms = 60) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  it("schedules no frames while hidden and resumes when visible", async () => {
     let visibility: DocumentVisibilityState = "visible";
     vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
-    const queue: FrameRequestCallback[] = [];
-    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
-      queue.push(cb);
-      return queue.length;
-    });
-    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
-    const runFrame = () => queue.shift()?.(performance.now());
-
     const onFrame = vi.fn(() => true);
     const loop = createDotLoop(onFrame);
     loop.start();
-    runFrame();
-    runFrame();
-    expect(onFrame).toHaveBeenCalledTimes(2);
+    await frames();
+    expect(onFrame.mock.calls.length).toBeGreaterThan(1);
 
     visibility = "hidden";
     document.dispatchEvent(new Event("visibilitychange"));
-    const scheduled = raf.mock.calls.length;
-    queue.length = 0;
+    await frames(20);
+    const paused = onFrame.mock.calls.length;
     loop.start();
-    expect(raf.mock.calls.length).toBe(scheduled);
+    await frames();
+    expect(onFrame.mock.calls.length).toBe(paused);
 
     visibility = "visible";
     document.dispatchEvent(new Event("visibilitychange"));
-    expect(raf.mock.calls.length).toBe(scheduled + 1);
-    runFrame();
-    expect(onFrame).toHaveBeenCalledTimes(3);
+    await frames();
+    expect(onFrame.mock.calls.length).toBeGreaterThan(paused);
     loop.destroy();
   });
 
-  it("stops by itself when there is nothing to draw, and start() resumes it", () => {
-    const queue: FrameRequestCallback[] = [];
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
-      queue.push(cb);
-      return queue.length;
-    });
-    const loop = createDotLoop(() => false);
+  it("stops by itself when there is nothing to draw, and start() resumes it", async () => {
+    const onFrame = vi.fn(() => false);
+    const loop = createDotLoop(onFrame);
     loop.start();
-    queue.shift()?.(0);
-    expect(queue).toHaveLength(0);
+    await frames();
+    expect(onFrame).toHaveBeenCalledTimes(1);
+    await frames();
+    expect(onFrame).toHaveBeenCalledTimes(1);
     loop.start();
-    expect(queue).toHaveLength(1);
+    await frames();
+    expect(onFrame).toHaveBeenCalledTimes(2);
     loop.destroy();
+  });
+
+  it("runs on Motion's frame loop, not a requestAnimationFrame loop of its own", () => {
+    const source = readFileSync(join(process.cwd(), "src/features/marketing/dot-loop.ts"), "utf8");
+    expect(source).not.toMatch(/requestAnimationFrame\(/);
+    expect(source).toMatch(/frame\.render\(/);
   });
 });
 

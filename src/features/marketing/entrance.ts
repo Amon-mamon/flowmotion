@@ -42,16 +42,23 @@ export function useEntrance<T extends HTMLElement>(
     y.set(fromY);
     rotateX.set(fromRotate);
     const transition = { duration, delay, ease: EASE_OUT };
-    const stop = inView(
+    // Once only: the observer is dropped on the first entry, so scrolling
+    // back past the card never restarts the animation or keeps observing.
+    let stop: (() => void) | null = null;
+    let done = false;
+    stop = inView(
       el,
       () => {
+        if (done) return;
+        done = true;
         animate(opacity, 1, transition);
         animate(y, 0, transition);
         animate(rotateX, 0, transition);
+        queueMicrotask(() => stop?.());
       },
       { amount },
     );
-    return () => stop();
+    return () => stop?.();
   }, [enabled, opacity, y, rotateX, fromY, fromRotate, delay, duration, amount]);
 
   const style: MotionStyle | undefined = enabled
