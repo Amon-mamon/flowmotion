@@ -278,8 +278,8 @@ describe("Product previews", () => {
   it("are aria-hidden, inert, and hold no link, button, or input", () => {
     renderPage();
     const previews = document.querySelectorAll("[data-preview]");
-    // hero, four steps, four feature visuals, security finding
-    expect(previews.length).toBeGreaterThanOrEqual(10);
+    // four steps, four feature visuals, security finding (the hero now shows the graph)
+    expect(previews.length).toBeGreaterThanOrEqual(9);
     for (const preview of previews) {
       const name = preview.getAttribute("data-preview");
       expect(preview, name ?? "").toHaveAttribute("aria-hidden", "true");

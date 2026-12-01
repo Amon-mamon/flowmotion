@@ -227,7 +227,7 @@ export const readySize: FlowSizeInfo = { level: "advanced", steps: 7, services: 
 /** Phase 3c: plain-language explanation built from the same flow (contract section 11 item 6). */
 export const readyExplanation: FlowExplanation = {
   summary:
-    "The order webhook starts this flow. It has 6 steps. It sends messages, writes data and calls an API.",
+    "The order webhook starts this flow. It has 6 steps. It sends messages, writes data, calls an API and answers the webhook caller. Anyone who has its webhook URL can start it.",
   trigger: {
     nodeKey: "order_webhook",
     title: "Order webhook",
@@ -254,15 +254,15 @@ export const readyExplanation: FlowExplanation = {
       title: "Log order",
       text: "Writes the order into the order_events table.",
     },
-    { position: 6, nodeKey: "reply", title: "Reply to caller", text: "Answers the original request with ok." },
+    { position: 6, nodeKey: "reply", title: "Reply to caller", text: "Answers the caller with status 200 and the fields ok." },
   ],
   effects: {
     readsData: [],
     sendsMessages: ["the team Slack channel"],
     writesData: ["the order_events table"],
     callsExternal: ["your API"],
-    repliesToCaller: [],
-    publicTrigger: false,
+    repliesToCaller: ["Status 200 with the fields ok"],
+    publicTrigger: true,
   },
   needs: [
     { kind: "credential", label: "Postgres", detail: "Connect your Postgres account in n8n on: Log order." },
@@ -305,14 +305,14 @@ export const webhookExplanation: FlowExplanation = {
   },
   steps: [
     { position: 1, nodeKey: "read_orders", title: "Read orders", text: "Reads the orders table." },
-    { position: 2, nodeKey: "reply_200", title: "Reply 200", text: "Answers the caller with a status and a body." },
+    { position: 2, nodeKey: "reply_200", title: "Reply 200", text: "Answers the caller with status 200 and the fields ok." },
   ],
   effects: {
     readsData: ["Postgres table orders"],
     sendsMessages: [],
     writesData: [],
     callsExternal: [],
-    repliesToCaller: ["Status 200 with the fields ok and count"],
+    repliesToCaller: ["Status 200 with the fields ok"],
     publicTrigger: true,
   },
   needs: [],

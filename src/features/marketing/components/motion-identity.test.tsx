@@ -141,9 +141,6 @@ afterAll(() => {
   if (nativeAnimate) Object.defineProperty(Element.prototype, "animate", nativeAnimate);
 });
 
-const chipTransforms = () =>
-  Array.from(document.querySelectorAll<HTMLElement>("[data-hero-chip]")).map((chip) => chip.style.transform);
-
 beforeEach(() => {
   lenis.ctor.mockClear();
   lenis.destroy.mockClear();
@@ -181,16 +178,14 @@ describe("M10 a: reduced motion", () => {
     expect(nodes).toHaveLength(6);
     for (const node of nodes) expect(node).toHaveAttribute("data-lit", "true");
 
-    // Hero chips: the static assembled position only, and pointer moves change nothing.
-    const before = chipTransforms();
-    expect(before).toHaveLength(4);
-    for (const t of before) expect(t).toMatch(/^translate\(-?[\d.]+px, -?[\d.]+px\)$/);
+    // Hero: the static graph only, never the 3D scene.
+    expect(document.querySelector("[data-hero-fallback]")).not.toBeNull();
+    expect(document.querySelector("[data-hero-scene]")).toBeNull();
     const hero = document.querySelector("[data-flow-hero]")!;
     pointer("pointerenter", hero, 10, 10);
     pointer("pointermove", hero, 1200, 700);
     pointer("pointermove", window, 4, 4);
     await flush();
-    expect(chipTransforms()).toEqual(before);
 
     const magnets = document.querySelectorAll<HTMLElement>("[data-magnetic]");
     expect(magnets).toHaveLength(2);
@@ -203,7 +198,7 @@ describe("M10 a: reduced motion", () => {
 });
 
 describe("M10 b: touch-only", () => {
-  it("pointer moves leave chips and buttons alone; the line still draws with dots", async () => {
+  it("pointer moves leave the hero and buttons alone; the line still draws with dots", async () => {
     installMatchMedia({ reduced: false, finePointer: false, desktop: true, wide: true });
     const added = vi.spyOn(HTMLElement.prototype, "addEventListener");
     renderLanding();
@@ -217,39 +212,23 @@ describe("M10 b: touch-only", () => {
     // No hero pointer listener is ever attached without a fine hovering pointer.
     expect(added.mock.contexts.some((ctx, i) => ctx === hero && added.mock.calls[i]![0] === "pointermove")).toBe(false);
     vi.spyOn(hero, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1440, 900));
-    const before = chipTransforms();
-    expect(before).toHaveLength(4);
     pointer("pointerenter", hero, 10, 10);
     pointer("pointermove", hero, 1400, 880);
     pointer("pointermove", window, 4, 4);
     await flush(12);
-    expect(chipTransforms()).toEqual(before);
     for (const magnet of document.querySelectorAll<HTMLElement>("[data-magnetic]")) {
       expect(magnet).toHaveAttribute("data-magnetic", "off");
       expect(magnet.style.transform).toBe("");
     }
   });
 
-  it("phones get two dots and no hero chips", async () => {
+  it("phones get two dots and the static hero graph", async () => {
     installMatchMedia({ reduced: false, finePointer: false, desktop: false, wide: false });
     renderLanding();
     await flush();
     expect(document.querySelectorAll("[data-flow-dot]")).toHaveLength(2);
-    expect(document.querySelectorAll("[data-hero-chip]")).toHaveLength(0);
-  });
-
-  it("control: with a fine pointer the chips drift with the mouse at scroll 0", async () => {
-    installMatchMedia({ reduced: false, finePointer: true, desktop: true, wide: true });
-    renderLanding();
-    await flush();
-    const hero = document.querySelector<HTMLElement>("[data-flow-hero]")!;
-    vi.spyOn(hero, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1440, 900));
-    const before = chipTransforms();
-    expect(before).toHaveLength(4);
-    pointer("pointerenter", hero, 10, 10);
-    pointer("pointermove", hero, 1400, 880);
-    await flush(12);
-    expect(chipTransforms()).not.toEqual(before);
+    expect(document.querySelector("[data-hero-fallback]")).not.toBeNull();
+    expect(document.querySelector("[data-hero-scene]")).toBeNull();
   });
 
   it("control: with a fine pointer the button pulls toward the cursor, only while in view (RM-6)", async () => {
@@ -329,11 +308,11 @@ describe("M10 d: decorative layers", () => {
     renderLanding();
     await flush();
     const layer = document.querySelector<HTMLElement>("[data-flow-line]")!;
-    const chips = document.querySelector<HTMLElement>("[data-hero-nodes]")!;
+    const heroGraph = document.querySelector<SVGElement>("[data-hero-fallback]")!;
     const handle = document.querySelector<HTMLElement>("[data-flow-output]")!;
     const wordmarkLines = Array.from(document.querySelectorAll<SVGElement>("[data-wordmark-line]"));
     expect(wordmarkLines).toHaveLength(2);
-    for (const root of [layer, chips, handle, ...wordmarkLines]) {
+    for (const root of [layer, heroGraph, handle, ...wordmarkLines]) {
       expect(root.getAttribute("aria-hidden")).toBe("true");
       expect(root.getAttribute("class") ?? "").toContain("pointer-events-none");
       expect(root.querySelectorAll("a, button, input, [tabindex]")).toHaveLength(0);
@@ -341,9 +320,6 @@ describe("M10 d: decorative layers", () => {
     const parts = document.querySelectorAll("[data-flow-dot], [data-flow-node], [data-flow-pulse]");
     expect(parts.length).toBeGreaterThan(0);
     for (const part of parts) expect(layer.contains(part)).toBe(true);
-    for (const chip of document.querySelectorAll("[data-hero-chip], [data-hero-edges]")) {
-      expect(chips.contains(chip)).toBe(true);
-    }
   });
 });
 
@@ -516,29 +492,6 @@ describe("Review fixes", () => {
     for (const card of cards) expect(card.style.opacity).toBe("0");
   });
 
-  it("RM-3: the hero frame is flat at load and tilts in 3D only as the hero scrolls past, reversibly", async () => {
-    installMatchMedia({ reduced: false, finePointer: true, desktop: true });
-    renderLanding();
-    await flush(10);
-    const frame = () => document.querySelector<HTMLElement>("[data-hero-frame]")!;
-    expect(frame().style.transform).not.toMatch(/rotateX\((?!0)/);
-    await act(async () => scroll.progress!.set(0.8));
-    await flush(3);
-    expect(frame().style.transform).toMatch(/rotateX\([1-9]/);
-    expect(frame().style.transform).toMatch(/scale\(0\.9/);
-    await act(async () => scroll.progress!.set(0));
-    await flush(3);
-    expect(frame().style.transform).not.toMatch(/rotateX\((?!0)/);
-  });
-
-  it("RM-3: no tilt under reduced motion", async () => {
-    installMatchMedia({ reduced: true, finePointer: true, desktop: true });
-    renderLanding();
-    await act(async () => scroll.progress!.set(0.8));
-    await flush(3);
-    expect(document.querySelector("[data-hero-frame]")).toBeNull();
-  });
-
   it("RM-1: the features grid and its cards cannot widen the page on phones", () => {
     installMatchMedia({ reduced: true });
     renderLanding();
@@ -546,8 +499,7 @@ describe("Review fixes", () => {
     expect(grid.className).toMatch(/(^| )grid-cols-1( |$)/);
     for (const card of document.querySelectorAll("#features [data-reveal]")) expect(card.className).toContain("min-w-0");
     expect(document.querySelector("[data-preview='feature-export'] pre")!.className).toContain("max-w-full");
-    // Same min-content guard on the other phone grids (hero preview, story panels).
-    expect(document.querySelector("[data-preview='hero-analysis'] .grid")!.className).toMatch(/(^| )grid-cols-1( |$)/);
+    // Same min-content guard on the story panels.
     for (const step of document.querySelectorAll("#how-it-works [data-story-step]")) {
       expect(step.className).toMatch(/(^| )grid-cols-1( |$)/);
     }

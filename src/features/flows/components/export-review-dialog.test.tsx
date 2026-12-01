@@ -124,7 +124,7 @@ describe("ExportReviewDialog (design.md Phase 3c, D-76)", () => {
     expect(dialog.getByText("Reads data from")).toBeInTheDocument();
     expect(dialog.getByText("Postgres table orders")).toBeInTheDocument();
     expect(dialog.getByText("Answers the webhook caller with")).toBeInTheDocument();
-    expect(dialog.getByText("Status 200 with the fields ok and count")).toBeInTheDocument();
+    expect(dialog.getByText("Status 200 with the fields ok")).toBeInTheDocument();
     expect(dialog.queryByText("Sends messages to")).not.toBeInTheDocument();
     expect(dialog.queryByText(/does not read or write data/)).not.toBeInTheDocument();
   });

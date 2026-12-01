@@ -58,6 +58,10 @@ function resolveLocal(from: string, spec: string): string | null {
 const isLenis = (spec: string) => spec === "lenis" || spec.startsWith("lenis/");
 const isSmoothScroll = (spec: string) => /(^|\/)smooth-scroll$/.test(spec);
 
+const THREE_DIR = "src/features/marketing/three/";
+const isThreeDir = (file: string) => rel(file).startsWith(THREE_DIR);
+const is3D = (spec: string) => spec === "three" || spec.startsWith("three/") || spec.startsWith("@react-three/");
+
 const BANNED = [
   (s: string) => s === "@xyflow/react" || s.startsWith("@xyflow/"),
   (s: string) => s === "@tanstack/react-query" || s.startsWith("@tanstack/react-query/"),
@@ -129,8 +133,8 @@ describe("Landing bundle rule (F10)", () => {
   });
 });
 
-describe("Landing motion identity: no new dependency (M10 h)", () => {
-  it("package.json dependency names are unchanged from the start of the motion identity work", () => {
+describe("Landing dependencies (M10 h, amended by D-85)", () => {
+  it("package.json dependency names are the motion identity set plus only the approved 3D packages", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       dependencies: Record<string, string>;
       devDependencies: Record<string, string>;
@@ -139,6 +143,8 @@ describe("Landing motion identity: no new dependency (M10 h)", () => {
       [
         "@base-ui/react",
         "@hookform/resolvers",
+        "@react-three/drei",
+        "@react-three/fiber",
         "@supabase/ssr",
         "@supabase/supabase-js",
         "@tanstack/react-query",
@@ -154,6 +160,7 @@ describe("Landing motion identity: no new dependency (M10 h)", () => {
         "react-hook-form",
         "server-only",
         "shadcn",
+        "three",
         "tw-animate-css",
         "zod",
         "zustand",
@@ -168,6 +175,7 @@ describe("Landing motion identity: no new dependency (M10 h)", () => {
         "@types/node",
         "@types/react",
         "@types/react-dom",
+        "@types/three",
         "@vitejs/plugin-react",
         "eslint",
         "eslint-config-next",
@@ -181,7 +189,7 @@ describe("Landing motion identity: no new dependency (M10 h)", () => {
     );
   });
 
-  it("marketing files import only local modules, react, next, motion/react, lucide-react (and lenis in smooth-scroll)", () => {
+  it("marketing files import only local modules, react, next, motion/react, lucide-react (lenis in smooth-scroll, 3D packages in three/)", () => {
     const files = SOURCE_FILES.filter((f) => {
       const p = rel(f);
       return p.startsWith("src/features/marketing/") || p.startsWith("src/app/(marketing)/");
@@ -196,12 +204,14 @@ describe("Landing motion identity: no new dependency (M10 h)", () => {
       spec === "motion/react" ||
       spec === "lucide-react" ||
       (rel(file).endsWith("components/smooth-scroll.tsx") && (spec === "lenis" || spec === "lenis/dist/lenis.css")) ||
+      (isThreeDir(file) && is3D(spec)) ||
       // Test-only helper (never imported by the page).
       (rel(file).endsWith("marketing/test-media.ts") && spec === "vitest");
     for (const file of files) {
       for (const spec of importsOf(file)) {
         expect(allowed(spec, file), `${rel(file)} imports ${spec}`).toBe(true);
-        expect(/^(three|framer-motion|gsap|@react-three\/|@xyflow\/react)/.test(spec), `${rel(file)} imports ${spec}`).toBe(false);
+        expect(/^(framer-motion|gsap|@react-three\/postprocessing|@xyflow\/react)/.test(spec), `${rel(file)} imports ${spec}`).toBe(false);
+        if (!isThreeDir(file)) expect(is3D(spec), `${rel(file)} imports ${spec}`).toBe(false);
       }
     }
   });
@@ -213,6 +223,73 @@ describe("Landing motion identity: no new dependency (M10 h)", () => {
       const text = readFileSync(join(SRC, "features/marketing/components", file), "utf8");
       expect(text, file).toContain("MarketingWordmark");
       expect(text, file).not.toContain("@/components/shared/wordmark");
+    }
+  });
+});
+
+describe("Landing 3D source rules (D-88, contract L2)", () => {
+  const threeFiles = SOURCE_FILES.filter(isThreeDir);
+  const LIGHT = ["fallback.tsx", "palette.ts", "gate.ts", "tuning.ts", "layout.ts"];
+
+  it("only files in three/ import three or @react-three/*", () => {
+    const importers = SOURCE_FILES.filter((f) => importsOf(f).some(is3D)).map(rel);
+    expect(importers.length).toBeGreaterThan(0);
+    for (const file of importers) expect(file.startsWith(THREE_DIR), file).toBe(true);
+  });
+
+  it("hero-scene is referenced only inside import() expressions", () => {
+    for (const file of SOURCE_FILES) {
+      if (rel(file) === `${THREE_DIR}hero-scene.tsx`) continue;
+      const text = readFileSync(file, "utf8");
+      const all = text.match(/three\/hero-scene/g) ?? [];
+      const dynamic = text.match(/import\(\s*["']@\/features\/marketing\/three\/hero-scene["']\s*\)/g) ?? [];
+      expect(all.length, rel(file)).toBe(dynamic.length);
+    }
+  });
+
+  it("the light files import no 3D package, directly or through local imports", () => {
+    for (const name of LIGHT) {
+      const seen = new Set<string>();
+      const queue = [join(ROOT, THREE_DIR, name)];
+      while (queue.length > 0) {
+        const file = queue.pop()!;
+        if (seen.has(file)) continue;
+        seen.add(file);
+        for (const spec of runtimeImportsOf(file)) {
+          expect(is3D(spec), `${name} -> ${rel(file)} imports ${spec}`).toBe(false);
+          const local = resolveLocal(file, spec);
+          if (local !== null) queue.push(local);
+        }
+      }
+    }
+  });
+
+  it("the landing route pulls no 3D package in statically", () => {
+    const seen = new Set<string>();
+    const queue = [join(SRC, "app/(marketing)/page.tsx")];
+    while (queue.length > 0) {
+      const file = queue.pop()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      for (const spec of runtimeImportsOf(file)) {
+        expect(is3D(spec), `${rel(file)} imports ${spec}`).toBe(false);
+        const local = resolveLocal(file, spec);
+        if (local !== null) queue.push(local);
+      }
+    }
+    expect([...seen].map(rel)).toContain(`${THREE_DIR}gate.ts`);
+  });
+
+  it("no network assets: no fetching drei helpers, loaders, or URLs in three/", () => {
+    expect(threeFiles.length).toBeGreaterThan(5);
+    const banned = /\b(Text3D|Text|Environment|Html|Stats|Loader|useGLTF|useTexture|useFont)\b/;
+    for (const file of threeFiles) {
+      const text = readFileSync(file, "utf8");
+      for (const m of text.matchAll(/import\s+\{([^}]*)\}\s+from\s+["']@react-three\/drei["']/g)) {
+        expect(banned.test(m[1]!), `${rel(file)} imports ${m[1]}`).toBe(false);
+      }
+      expect(text, rel(file)).not.toMatch(/https?:/);
+      expect(text, rel(file)).not.toMatch(/Loader\b|\.(glb|gltf|hdr|exr|png|jpe?g|woff2?)\b/);
     }
   });
 });

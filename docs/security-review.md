@@ -708,3 +708,61 @@ Scope: `git diff f29ee7a..HEAD -- src tests supabase` (categories, size, plain-l
 
 ### Result
 High 0, medium 2 (S3c-1, S3c-2), low 4 (S3c-3..S3c-6). Phase 3c is **blocked** by security until S3c-1 and S3c-2 are fixed or explicitly accepted by the owner in `decisions.md` (`security.md` section 8). S3c-3 should be fixed with S3c-1, since both touch `explainFlow`.
+
+## Phase 3c security re-check (2026-12-01, security-reviewer)
+
+Scope: `git diff eeed7ec..ee8c26a -- src tests package.json package-lock.json` (backend B1-B11, OpenCode OC-13; D-77..D-84). Read-only; no `.env*` file opened. Tests run: `npx vitest run tests/lib/explain tests/schemas tests/lib/analysis tests/lib/jobs/phase3c-analysis.test.ts tests/server/flow-routes.test.ts src/features/flows src/features/analysis` (32 files, 719 passed). `npm audit`: 1 critical (cross-spawn, S3c-2).
+
+### Status of S3c-1..S3c-6
+
+- **S3c-1 · fixed.**
+  - Read effects: `sql.ts:37` (postgres and supabase select) and `google-sheets.ts:53` (read) now return `readsData`.
+  - Reply effect: `respond-to-webhook.ts:44-54` returns `repliesToCaller`.
+  - Public trigger: `explainFlow` sets `publicTrigger` from the trigger type and adds "Anyone who has its webhook URL can start it." to the summary (`flow.ts:121-129`).
+  - Review dialog (`export-review-dialog.tsx:53-61,98-123`): it shows the public notice whenever `publicTrigger` is true. It shows `noEffects` only when all five lists are empty and `publicTrigger` is false. A flow that reads data, answers a caller or has a public webhook can therefore never show "no effects". The new `noEffects` copy names all five effect kinds.
+  - Scope note: the webhook profile has only `immediately` / `respondNode` (no `lastNode`), and the `respondToWebhook` body is literal-only. So a reply can never carry read rows. The original scenario is now shown in the dialog and cannot actually happen.
+- **S3c-2 · accepted until 2026-12-12 (still open in `npm audit`).** `package.json` has no `cross-spawn` override (`npm audit`: 1 critical, GHSA-ghv9-86vm-4v8m). The coordinator and owner deferred the pin to `7.1.0` until 2026-12-12 under the two-week package-age rule (`BACKLOG.md:39`). The issue is Windows-only, and the package is used only by dev and CLI tools, so it is not reachable on macOS, Linux or Vercel. See S3cR-2 for the record-keeping gaps.
+- **S3c-3 · fixed.**
+  - `capText` (`text.ts:25-31`) keeps the result at n units or fewer and drops a trailing high surrogate.
+  - It is applied to every node sentence and target in `types.ts:finishExplanation`. `explainFlow` applies it again to the summary, trigger text, step texts and need details (1,000) and to targets (200). `L` / `LF` items are cut to 60.
+  - `view.ts:89-101` runs `flowExplanationSchema.safeParse` and `flowSizeInfoSchema.safeParse`. Any failure or throw falls back to `STORED_FLOW_UNREADABLE`, logged with the id only.
+  - Worst-case tests are in `tests/lib/explain/review-fixes.test.ts` and `size-flow.test.ts`.
+- **S3c-4 · fixed.** `isLinkFreeText` (`recommendation.ts:63-80`) runs before `trim` and rejects:
+  - `://` and `containsSchemeSeparator`
+  - `www.`
+  - the D-79 host and e-mail pattern (case-insensitive)
+  - the full invisible / bidi set
+  - A failure nulls the whole `how_it_works`. The DB re-read uses the same schema. Accepted limit (D-79): obfuscated hosts and TLDs outside the fixed list (for example `bit.ly`, `.me`, `.gg`) pass. They render as plain, non-clickable text.
+- **S3c-5 · fixed, with one new issue (S3cR-1).** `scanModelText` (`model-text.ts`) scans each string as code (`.txt`) and as config (`.yml`), plus a config scan of a copy split into lines at each `NAME=` / `NAME:`. It is used for:
+  - every `how_it_works` string (a finding nulls the field)
+  - `title`, `description` and `rationale` (a finding drops the whole draft before the schema and the cap). Only the count `droppedSecret` is logged (`analyze.ts:427`).
+  - Values are never logged or stored.
+- **S3c-6 · fixed.**
+  - `TM` previews of 300 characters now cover slack, discord and telegram text, the emailSend / gmail / github body and the httpRequest header names.
+  - Every send, write or call node now gets "It uses the fields <LF(refs)>". `paramRefs` takes these refs from all param strings in full text, never from a preview.
+  - The expression grammar is bounded (`expression.ts`). `expressionRefs` covers both operands, so a `{{ … }}` ref cannot be hidden from the list.
+  - Residual risk, accepted: data passed through a Set or rename step appears under its new name. The earlier step's sentence shows the mapping.
+
+### New findings
+
+- **S3cR-1 · low** — `src/lib/analysis/model-text.ts:25,30` (`BEFORE_ASSIGNMENT`) and `src/lib/analysis/prompt.ts:274-282,339`. Owner: backend.
+  - **Risk:** the split regex `/[ \t]+(?=…)/g` takes quadratic time on a long run of spaces or tabs that is not followed by a name. Measured with node: 20,000 spaces take about 0.95 s and 40,000 about 3.8 s.
+  - **Where it runs on unbounded text:**
+    - `title`, `description` and `rationale` are scanned before the schema checks their lengths (80 / 600 / 400).
+    - `lenientHowItWorks` scans the raw strings, not the trimmed parsed ones. A string with a short body and thousands of trailing spaces passes the length check after `trim` and is then scanned raw.
+  - **Limit:** model output is capped at 12,000 tokens.
+  - **Scenario:** injected repo text gets the model to emit long whitespace runs. The analysis job burns seconds of CPU, which can hit the worker's CPU limit, so the analysis fails or retries. Only the attacker's own analysis is affected, nothing leaks, and the job fails closed.
+  - **Fix:**
+    - In `scanModelText`, collapse `[ \t]+` to one space before the split replace, or use a linear form such as `/(?<![ \t])[ \t]+(?=…)/g`.
+    - In `parseDrafts`, drop a draft whose `title` / `description` / `rationale` is longer than its schema maximum before scanning.
+    - In `lenientHowItWorks`, scan the parsed (trimmed, bounded) strings.
+    - Add a timing test with 50,000 spaces.
+- **S3cR-2 · low** — record keeping for S3c-2. Owner: architect (docs), coordinator. Three records are wrong or missing:
+  - `docs/status.md:147` (backend line) says "cross-spawn pinned to 7.1.0 via package.json overrides, npm audit 0 vulnerabilities". Neither is true at `ee8c26a`.
+  - `docs/decisions.md` D-82 says the advisory is fixed by a pin. It also says that otherwise "the owner must accept the advisory explicitly here". The deferral and the acceptance until 2026-12-12 are recorded only in `BACKLOG.md:39`.
+  - `security.md` section 8 counts acceptance only when it is in `decisions.md`.
+  - **Risk:** the gate is based on a false status record, and the deferral date can be missed.
+  - **Fix:** amend D-82 (or add a new D-) recording the owner's acceptance until 2026-12-12, with the reason (package-age rule, Windows-only, dev-only). Correct the status line. When the pin lands, re-run `npm audit` and confirm it reports 0.
+
+### Result
+High 0, medium 0, low 2 (S3cR-1, S3cR-2). S3c-1, S3c-3, S3c-4, S3c-5 and S3c-6 are fixed. S3c-2 is accepted until 2026-12-12. Security does **not block** Phase 3c, provided the owner's acceptance of S3c-2 is written into `decisions.md` (S3cR-2) before the phase commit. S3cR-1 should be fixed in the next backend round.
