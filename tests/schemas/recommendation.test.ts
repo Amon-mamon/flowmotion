@@ -1,0 +1,158 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import {
+  AUTOMATION_CATEGORIES,
+  AUTOMATION_SIZES,
+  automationCategorySchema,
+  automationSizeSchema,
+  howItWorksSchema,
+  recommendationDraftSchema,
+  recommendationSchema,
+  recommendationsResponseSchema,
+  type HowItWorks,
+  type Recommendation,
+} from "@/schemas/recommendation";
+
+const ID = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+
+const how: HowItWorks = {
+  trigger: "Every morning at 8 a.m.",
+  steps: ["Find orders still unpaid.", "Write a short reminder.", "Email each customer."],
+  requirements: ["An email account"],
+  benefit: "Customers pay sooner without anyone chasing them.",
+};
+
+const baseDraft = {
+  title: "Unpaid order reminder",
+  description: "Emails customers whose orders are still unpaid.",
+  trigger_kind: "schedule",
+  confidence: 0.8,
+  source_files: ["src/orders.ts"],
+  required_credentials: ["SMTP"],
+  risk_level: "low",
+  node_types: ["n8n-nodes-base.scheduleTrigger"],
+  rationale: "Orders have a paid flag and an email.",
+};
+
+describe("Phase 3c enums (contract section 6, D-72, D-73)", () => {
+  it("categories are the 9 ids in display order", () => {
+    expect(AUTOMATION_CATEGORIES).toEqual([
+      "reminders",
+      "notifications",
+      "reports",
+      "customer_emails",
+      "data_sync",
+      "monitoring",
+      "approvals",
+      "integrations",
+      "other",
+    ]);
+    expect(automationCategorySchema.safeParse("other").success).toBe(true);
+    expect(automationCategorySchema.safeParse("Reminders").success).toBe(false);
+  });
+
+  it("sizes are quick, standard, advanced", () => {
+    expect(AUTOMATION_SIZES).toEqual(["quick", "standard", "advanced"]);
+    expect(automationSizeSchema.safeParse("huge").success).toBe(false);
+  });
+});
+
+describe("HowItWorks (contract section 6)", () => {
+  it("accepts a valid object and trims strings", () => {
+    const parsed = howItWorksSchema.parse({ ...how, trigger: "  Every morning at 8 a.m.  " });
+    expect(parsed.trigger).toBe("Every morning at 8 a.m.");
+  });
+
+  it("is strict: unknown keys fail", () => {
+    expect(howItWorksSchema.safeParse({ ...how, extra: "x" }).success).toBe(false);
+  });
+
+  it("enforces counts and lengths", () => {
+    expect(howItWorksSchema.safeParse({ ...how, steps: how.steps.slice(0, 2) }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, steps: Array.from({ length: 9 }, () => "A step here.") }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, steps: Array.from({ length: 8 }, () => "A step here.") }).success).toBe(true);
+    expect(howItWorksSchema.safeParse({ ...how, requirements: [] }).success).toBe(true);
+    expect(howItWorksSchema.safeParse({ ...how, requirements: Array.from({ length: 7 }, () => "An account") }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, trigger: "short" }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, trigger: "x".repeat(161) }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, steps: [...how.steps.slice(0, 2), "x".repeat(161)] }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, requirements: ["ab"] }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, requirements: ["x".repeat(101)] }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, benefit: "x".repeat(241) }).success).toBe(false);
+  });
+
+  it("rejects control characters, line breaks, a leading = and {{", () => {
+    expect(howItWorksSchema.safeParse({ ...how, benefit: "Line one\nline two here" }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, benefit: "Tab\tseparated benefit" }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, trigger: "=Every morning at 8" }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, trigger: "  =Every morning at 8" }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, steps: ["Read {{ $json.x }} now", ...how.steps.slice(1)] }).success).toBe(false);
+    expect(howItWorksSchema.safeParse({ ...how, benefit: "Saves time; a = b is fine here." }).success).toBe(true);
+  });
+});
+
+describe("RecommendationDraft Phase 3c fields (contract section 7, D-74)", () => {
+  it("missing fields never drop the draft: other / null / null", () => {
+    const parsed = recommendationDraftSchema.parse(baseDraft);
+    expect(parsed.category).toBe("other");
+    expect(parsed.size_estimate).toBeNull();
+    expect(parsed.how_it_works).toBeNull();
+  });
+
+  it("valid fields are kept", () => {
+    const parsed = recommendationDraftSchema.parse({ ...baseDraft, category: "reminders", size_estimate: "quick", how_it_works: how });
+    expect(parsed.category).toBe("reminders");
+    expect(parsed.size_estimate).toBe("quick");
+    expect(parsed.how_it_works).toEqual(how);
+  });
+
+  it("invalid fields become other / null without dropping the draft", () => {
+    const parsed = recommendationDraftSchema.parse({
+      ...baseDraft,
+      category: "Billing",
+      size_estimate: "medium",
+      how_it_works: { ...how, steps: ["{{ x }} step"] },
+    });
+    expect(parsed.category).toBe("other");
+    expect(parsed.size_estimate).toBeNull();
+    expect(parsed.how_it_works).toBeNull();
+    expect(recommendationDraftSchema.parse({ ...baseDraft, how_it_works: "text" }).how_it_works).toBeNull();
+  });
+});
+
+describe("Recommendation DTO Phase 3c fields (contract section 6)", () => {
+  const dto: Recommendation = {
+    id: ID(1),
+    analysisId: ID(2),
+    title: "Unpaid order reminder",
+    description: "Emails customers whose orders are still unpaid.",
+    triggerKind: "schedule",
+    confidence: 0.8,
+    sourceFiles: ["src/orders.ts"],
+    requiredCredentials: ["SMTP"],
+    riskLevel: "low",
+    nodeTypes: ["n8n-nodes-base.scheduleTrigger"],
+    rationale: "Orders have a paid flag and an email.",
+    estimatedTokens: 0,
+    status: "new",
+    flowId: null,
+    category: "reminders",
+    sizeEstimate: "quick",
+    howItWorks: how,
+  };
+
+  it("accepts full and legacy shapes", () => {
+    expect(recommendationSchema.safeParse(dto).success).toBe(true);
+    expect(recommendationSchema.safeParse({ ...dto, category: "other", sizeEstimate: null, howItWorks: null }).success).toBe(true);
+    expect(recommendationsResponseSchema.safeParse({ analysisId: ID(2), recommendations: [dto] }).success).toBe(true);
+  });
+
+  it("rejects unknown values and missing fields", () => {
+    expect(recommendationSchema.safeParse({ ...dto, category: "billing" }).success).toBe(false);
+    expect(recommendationSchema.safeParse({ ...dto, category: null }).success).toBe(false);
+    expect(recommendationSchema.safeParse({ ...dto, sizeEstimate: "huge" }).success).toBe(false);
+    expect(recommendationSchema.safeParse({ ...dto, howItWorks: { ...how, extra: 1 } }).success).toBe(false);
+    expect(recommendationSchema.safeParse({ ...dto, howItWorks: undefined }).success).toBe(false);
+  });
+});

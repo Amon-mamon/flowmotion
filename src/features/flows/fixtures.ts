@@ -210,6 +210,10 @@ function flow(n: number, overrides: Partial<FlowDetail> & Pick<FlowDetail, "stat
     checklist: null,
     latestTestRun: null,
     createdAt: "2026-11-25T09:30:00.000Z",
+    // Phase 3c (backend item 1): legacy defaults; frontend item 1 enriches these.
+    category: "other",
+    size: null,
+    explanation: null,
     ...overrides,
   });
 }
@@ -273,6 +277,8 @@ function summary(detail: FlowDetail): FlowSummary {
     status: detail.status,
     errorCode: detail.errorCode,
     createdAt: detail.createdAt,
+    category: detail.category,
+    size: detail.size?.level ?? null,
   });
 }
 

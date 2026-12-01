@@ -99,5 +99,10 @@ export function buildFlowDetail(row: FlowDetailRow, links: FlowLinks): FlowDetai
     // Phase 4 adds test runs; none exist in Phase 3.
     latestTestRun: null,
     createdAt: toIso(row.created_at),
+    // TEMPORARY (Phase 3c item 1): category from the recommendation, size from
+    // flowSize(spec) and explanation from explainFlow(spec, checklist) land later.
+    category: "other",
+    size: null,
+    explanation: null,
   };
 }

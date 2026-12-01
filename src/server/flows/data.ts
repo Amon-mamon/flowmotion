@@ -152,6 +152,10 @@ export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> 
       status: row.status,
       errorCode: parseJobErrorCode(row.error_code),
       createdAt: toIso(row.created_at),
+      // TEMPORARY (Phase 3c item 1): category comes from the recommendation and
+      // size from flowSize(spec) once the migration and src/lib/explain land.
+      category: "other",
+      size: null,
     });
   }
   return out;

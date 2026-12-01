@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   flowDetailSchema,
+  flowExplanationSchema,
+  flowNeedSchema,
+  flowSizeInfoSchema,
+  flowStepExplanationSchema,
   flowsResponseSchema,
   flowSummarySchema,
   generateBodySchema,
@@ -49,13 +53,22 @@ const detail: FlowDetail = {
   checklist: { credentials: [{ name: "Slack", usedBy: ["Notify"] }], placeholders: [], warnings: ["Review."] },
   latestTestRun: null,
   createdAt: "2026-11-25T10:00:00+00:00",
+  category: "notifications",
+  size: { level: "quick", steps: 2, services: 1, branchPoints: 0 },
+  explanation: {
+    summary: "When a webhook is called, this flow posts a message to Slack.",
+    trigger: { nodeKey: "start", title: "Start", text: "Starts when your app calls the webhook." },
+    steps: [{ position: 1, nodeKey: "next", title: "Notify", text: "Posts a message to YOUR_SLACK_CHANNEL." }],
+    effects: { sendsMessages: ["Slack: YOUR_SLACK_CHANNEL"], writesData: [], callsExternal: [] },
+    needs: [{ kind: "credential", label: "Slack", detail: "A Slack account connected in n8n." }],
+  },
 };
 
 describe("flow DTO schemas (contract section 6)", () => {
   it("FlowDetail: ready, generating and failed shapes", () => {
     expect(flowDetailSchema.safeParse(detail).success).toBe(true);
     expect(
-      flowDetailSchema.safeParse({ ...detail, status: "generating", nodes: [], edges: [], checklist: null, n8nVersion: null, catalogVersion: null, description: null })
+      flowDetailSchema.safeParse({ ...detail, status: "generating", nodes: [], edges: [], checklist: null, n8nVersion: null, catalogVersion: null, description: null, size: null, explanation: null })
         .success,
     ).toBe(true);
     expect(flowDetailSchema.safeParse({ ...detail, status: "failed", errorCode: "GENERATION_EXHAUSTED", nodes: [], edges: [], checklist: null }).success).toBe(true);
@@ -78,10 +91,53 @@ describe("flow DTO schemas (contract section 6)", () => {
       status: "failed",
       errorCode: "AI_UNAVAILABLE",
       createdAt: detail.createdAt,
+      category: "other",
+      size: null,
     };
     expect(flowSummarySchema.safeParse(summary).success).toBe(true);
     expect(flowsResponseSchema.safeParse({ flows: [summary] }).success).toBe(true);
     expect(flowsResponseSchema.safeParse({ flows: [{ ...summary, id: "1" }] }).success).toBe(false);
+    expect(flowSummarySchema.safeParse({ ...summary, status: "ready", size: "advanced" }).success).toBe(true);
+    expect(flowSummarySchema.safeParse({ ...summary, category: "billing" }).success).toBe(false);
+    expect(flowSummarySchema.safeParse({ ...summary, size: "huge" }).success).toBe(false);
+    expect(flowSummarySchema.safeParse({ ...summary, category: undefined }).success).toBe(false);
+  });
+
+  it("Phase 3c: FlowDetail category, size and explanation", () => {
+    expect(flowDetailSchema.safeParse({ ...detail, category: "nope" }).success).toBe(false);
+    expect(flowDetailSchema.safeParse({ ...detail, explanation: undefined }).success).toBe(false);
+    expect(flowDetailSchema.safeParse({ ...detail, size: { ...detail.size, level: "huge" } }).success).toBe(false);
+  });
+
+  it("Phase 3c: FlowSizeInfo bounds", () => {
+    const size = { level: "standard", steps: 4, services: 2, branchPoints: 1 };
+    expect(flowSizeInfoSchema.safeParse(size).success).toBe(true);
+    expect(flowSizeInfoSchema.safeParse({ ...size, steps: 0 }).success).toBe(false);
+    expect(flowSizeInfoSchema.safeParse({ ...size, steps: 41 }).success).toBe(false);
+    expect(flowSizeInfoSchema.safeParse({ ...size, services: -1 }).success).toBe(false);
+    expect(flowSizeInfoSchema.safeParse({ ...size, branchPoints: 1.5 }).success).toBe(false);
+  });
+
+  it("Phase 3c: FlowExplanation caps", () => {
+    const explanation = detail.explanation;
+    if (explanation === null) throw new Error("fixture");
+    expect(flowExplanationSchema.safeParse(explanation).success).toBe(true);
+    expect(flowExplanationSchema.safeParse({ ...explanation, summary: "x".repeat(1001) }).success).toBe(false);
+    const step = explanation.steps[0];
+    expect(flowStepExplanationSchema.safeParse({ ...step, position: 0 }).success).toBe(false);
+    expect(flowStepExplanationSchema.safeParse({ ...step, text: "x".repeat(1001) }).success).toBe(false);
+    expect(flowExplanationSchema.safeParse({ ...explanation, steps: Array.from({ length: 40 }, () => step) }).success).toBe(false);
+    expect(
+      flowExplanationSchema.safeParse({ ...explanation, effects: { ...explanation.effects, writesData: ["x".repeat(201)] } }).success,
+    ).toBe(false);
+    expect(
+      flowExplanationSchema.safeParse({ ...explanation, effects: { ...explanation.effects, callsExternal: Array.from({ length: 41 }, () => "a") } })
+        .success,
+    ).toBe(false);
+    const need = { kind: "placeholder", label: "YOUR_SLACK_CHANNEL", detail: "The channel to post to." };
+    expect(flowNeedSchema.safeParse(need).success).toBe(true);
+    expect(flowNeedSchema.safeParse({ ...need, kind: "secret" }).success).toBe(false);
+    expect(flowExplanationSchema.safeParse({ ...explanation, needs: Array.from({ length: 81 }, () => need) }).success).toBe(false);
   });
 
   it("GenerateBody: 1..8 unique uuids, optional allowStale", () => {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { isoDateTimeSchema, jobErrorCodeSchema, uuidSchema } from "@/schemas/api";
+import { automationCategorySchema, automationSizeSchema } from "@/schemas/recommendation";
 
 /**
  * Flow DTOs (docs/contract.md section 6, Phase 3a). Runtime-neutral: shared by
@@ -110,6 +111,55 @@ export const testRunSummarySchema = z.object({
 });
 export type TestRunSummary = z.infer<typeof testRunSummarySchema>;
 
+// --- Phase 3c (D-73, D-75): size and plain-language explanation, built by code ---
+
+/** Computed by `flowSize(spec)` (section 7 "Flow size"). */
+export const flowSizeInfoSchema = z.object({
+  level: automationSizeSchema,
+  /** Node count including the trigger. */
+  steps: z.number().int().min(1).max(40),
+  services: z.number().int().min(0).max(40),
+  branchPoints: z.number().int().min(0).max(40),
+});
+export type FlowSizeInfo = z.infer<typeof flowSizeInfoSchema>;
+
+export const flowStepExplanationSchema = z.object({
+  /** 1-based, canvas order. */
+  position: z.number().int().min(1).max(39),
+  nodeKey: z.string(),
+  /** Node label. */
+  title: z.string(),
+  /** One plain sentence. */
+  text: z.string().max(1000),
+});
+export type FlowStepExplanation = z.infer<typeof flowStepExplanationSchema>;
+
+export const flowNeedSchema = z.object({
+  kind: z.enum(["credential", "placeholder"]),
+  /** Credential name or YOUR_… token. */
+  label: z.string(),
+  detail: z.string().max(1000),
+});
+export type FlowNeed = z.infer<typeof flowNeedSchema>;
+
+const effectListSchema = z.array(z.string().max(200)).max(40);
+
+/** Built by `explainFlow(spec, checklist)` at read time, never by the model. */
+export const flowExplanationSchema = z.object({
+  summary: z.string().max(1000),
+  trigger: z.object({ nodeKey: z.string(), title: z.string(), text: z.string().max(1000) }),
+  /** Every non-trigger node once. */
+  steps: z.array(flowStepExplanationSchema).max(39),
+  effects: z.object({
+    sendsMessages: effectListSchema,
+    writesData: effectListSchema,
+    callsExternal: effectListSchema,
+  }),
+  /** Credentials first, then placeholders, both in checklist order. */
+  needs: z.array(flowNeedSchema).max(80),
+});
+export type FlowExplanation = z.infer<typeof flowExplanationSchema>;
+
 /** GET /api/flows/:id */
 export const flowDetailSchema = z.object({
   id: uuidSchema,
@@ -131,6 +181,12 @@ export const flowDetailSchema = z.object({
   checklist: setupChecklistSchema.nullable(),
   latestTestRun: testRunSummarySchema.nullable(),
   createdAt: isoDateTimeSchema,
+  /** Phase 3c: the recommendation's category. */
+  category: automationCategorySchema,
+  /** Phase 3c: null unless ready. */
+  size: flowSizeInfoSchema.nullable(),
+  /** Phase 3c: null exactly when checklist is null. */
+  explanation: flowExplanationSchema.nullable(),
 });
 export type FlowDetail = z.infer<typeof flowDetailSchema>;
 
@@ -144,6 +200,10 @@ export const flowSummarySchema = z.object({
   status: flowStatusSchema,
   errorCode: jobErrorCodeSchema.nullable(),
   createdAt: isoDateTimeSchema,
+  /** Phase 3c: from the recommendation. */
+  category: automationCategorySchema,
+  /** Phase 3c: null unless ready. */
+  size: automationSizeSchema.nullable(),
 });
 export type FlowSummary = z.infer<typeof flowSummarySchema>;
 

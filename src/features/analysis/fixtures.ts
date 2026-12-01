@@ -251,6 +251,10 @@ function recommendation(
     estimatedTokens: 6000,
     status: "new",
     flowId: null,
+    // Phase 3c (backend item 1): legacy-row defaults; frontend item 1 enriches these.
+    category: "other",
+    sizeEstimate: null,
+    howItWorks: null,
     ...rest,
   });
 }

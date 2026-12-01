@@ -114,6 +114,40 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 - Checks:
 - Questions:
 
+### OC-10 · Phase 3c: categories, sizes and "How it works" on the analysis page · status: queued
+**Goal:** Phase 3c frontend items 1, 2 and the matching tests from item 6 (`docs/contract.md` section 11 "Phase 3c", **Frontend**). Recommendations on the analysis page get a category badge and a size badge, filter chips with counts, groups in category display order with heading and description, a size legend, and an expandable "How it works" section. Legacy recommendations (category `other`, no size, no `howItWorks`) keep their old description and show only the "Other" badge.
+**Read first:** `AGENTS.md`; `docs/contract.md` section 6 "Phase 3c" (DTOs) and section 11 "Phase 3c" (Frontend items 1, 2, 6); `docs/design.md` "Recommendations" (Phase 3c parts: category labels and descriptions, badges, filter chips, size legend, groups, "How it works"); `src/schemas/` (import `AUTOMATION_CATEGORIES`, `AutomationCategory`, `AutomationSize`, `HowItWorks`, `Recommendation` from there, never redefine them); the files below.
+**Files you may change:**
+- `src/features/automation/copy.ts` (new: category labels and descriptions, size labels, size legend, all new strings exactly as in `design.md`)
+- `src/features/automation/copy.test.ts` (new)
+- `src/features/automation/components/category-badge.tsx` (new)
+- `src/features/automation/components/size-badge.tsx` (new)
+- `src/features/automation/components/badges.test.tsx` (new)
+- `src/features/analysis/components/recommendations-list.tsx`
+- `src/features/analysis/components/how-it-works.tsx` (new)
+- `src/features/analysis/components/category-filter.tsx` (new)
+- `src/features/analysis/fixtures.ts`
+- `src/features/analysis/components/sections.test.tsx`
+- `src/features/analysis/components/analysis-view.test.tsx` (only if a fixture change breaks it)
+- `docs/opencode-tasks.md` (only the Report and status of OC-10)
+**Do not change:** `src/features/flows/**` (other tasks), `src/schemas`, `src/lib`, `src/server`, `src/app/api`, marketing files.
+**Do:**
+1. Fixtures: recommendations in at least four categories with sizes and `howItWorks`, plus one legacy recommendation (`category: "other"`, `sizeEstimate: null`, `howItWorks: null`).
+2. `CategoryBadge({ category })` and `SizeBadge({ size })`: small outlined badges with the `design.md` labels (icon plus text, not colour alone).
+3. Filter chips above the list: "All (N)" first, then one chip per category that has at least one recommendation, in `AUTOMATION_CATEGORIES` order, each with its count. Chips are toggle buttons with `aria-pressed`. Selecting one shows only that category; "All" restores.
+4. Groups: when "All" is selected, show one group per non-empty category in display order, with the category heading and its one-line description. Show the size legend once above the groups (exact `design.md` copy).
+5. Card: category badge and size badge (size badge only when `sizeEstimate` is not null). The existing Generate action and card content stay as they are.
+6. "How it works" disclosure on cards with `howItWorks`: a button with `aria-expanded`, collapsed by default. Expanded: "What starts it" with `trigger`, numbered `steps`, "What you need" list only when `requirements` is not empty, "Why it helps" with `benefit`. Exact headings from `design.md`. Legacy cards have no disclosure and keep their description.
+7. All API text renders as React text only (never `dangerouslySetInnerHTML`).
+**Acceptance checks:**
+- Tests: chips show exact counts and hide empty categories; selecting a chip filters, "All" restores; group order follows `AUTOMATION_CATEGORIES`; a legacy card shows "Other", no size badge, no disclosure, and its description; the disclosure toggles `aria-expanded` and shows numbered steps, "What you need" only when requirements exist, and "Why it helps"; a step containing `<b>x</b>` renders literally.
+- Only the listed files changed.
+- `npm run typecheck`, `npm run lint`, `npx vitest run`, `npm run build` pass.
+**Report (OpenCode fills in):**
+- Changed:
+- Files touched:
+- Checks:
+- Questions:
 
 <!--
 Template (the coordinator copies this for each task):

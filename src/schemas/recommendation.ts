@@ -38,6 +38,52 @@ const plainText = (min: number, max: number) =>
       message: "Control characters are not allowed",
     });
 
+// --- Phase 3c (D-72..D-74) -----------------------------------------------------
+
+/** The 9 automation categories in display order (labels and descriptions in docs/design.md). */
+export const AUTOMATION_CATEGORIES = [
+  "reminders",
+  "notifications",
+  "reports",
+  "customer_emails",
+  "data_sync",
+  "monitoring",
+  "approvals",
+  "integrations",
+  "other",
+] as const;
+export const automationCategorySchema = z.enum(AUTOMATION_CATEGORIES);
+export type AutomationCategory = z.infer<typeof automationCategorySchema>;
+
+export const AUTOMATION_SIZES = ["quick", "standard", "advanced"] as const;
+export const automationSizeSchema = z.enum(AUTOMATION_SIZES);
+export type AutomationSize = z.infer<typeof automationSizeSchema>;
+
+/**
+ * One "How it works" string: trimmed plain text, no control characters (so no
+ * line breaks or tabs), no leading "=" (n8n expression marker), no "{{".
+ */
+const howItWorksText = (min: number, max: number) =>
+  z
+    .string()
+    .trim()
+    .min(min)
+    .max(max)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
+      message: "Control characters are not allowed",
+    })
+    .refine((value) => !value.startsWith("="), { message: "Text must not start with =" })
+    .refine((value) => !value.includes("{{"), { message: "Text must not contain {{" });
+
+/** HowItWorks (section 6): shared by the draft parser and the Recommendation DTO. Strict. */
+export const howItWorksSchema = z.strictObject({
+  trigger: howItWorksText(10, 160),
+  steps: z.array(howItWorksText(5, 160)).min(3).max(8),
+  requirements: z.array(howItWorksText(3, 100)).max(6),
+  benefit: howItWorksText(10, 240),
+});
+export type HowItWorks = z.infer<typeof howItWorksSchema>;
+
 /** At most 8 recommendations kept per analysis (Phase 2d, D-36 (a); was 20). */
 export const MAX_DRAFTS = 8;
 
@@ -56,6 +102,12 @@ export const recommendationDraftSchema = z.object({
   risk_level: riskLevelSchema,
   node_types: z.array(allowedNodeTypeSchema).min(1).max(40),
   rationale: plainText(10, 400),
+  // Phase 3c (D-74): optional and lenient, never a reason to drop the draft.
+  // Missing or invalid category → "other"; size_estimate → null; how_it_works → null.
+  // The secret scan of how_it_works is applied by parseDrafts (contract section 7).
+  category: automationCategorySchema.catch("other"),
+  size_estimate: automationSizeSchema.nullable().catch(null),
+  how_it_works: howItWorksSchema.nullable().catch(null),
 });
 export type RecommendationDraft = z.infer<typeof recommendationDraftSchema>;
 
@@ -76,6 +128,12 @@ export const recommendationSchema = z.object({
   status: recommendationStatusSchema,
   /** null until Phase 3 generates a flow. */
   flowId: uuidSchema.nullable(),
+  /** Phase 3c: null column → "other". */
+  category: automationCategorySchema,
+  /** Phase 3c: model estimate; null for older rows or an invalid value. */
+  sizeEstimate: automationSizeSchema.nullable(),
+  /** Phase 3c: null for older rows or when the draft's value was dropped. */
+  howItWorks: howItWorksSchema.nullable(),
 });
 export type Recommendation = z.infer<typeof recommendationSchema>;
 

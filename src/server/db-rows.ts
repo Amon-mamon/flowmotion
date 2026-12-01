@@ -291,5 +291,11 @@ export function toRecommendationDto(row: RecommendationRow, newest?: NewestFlow)
     rationale: row.rationale,
     estimatedTokens: row.estimated_tokens,
     ...deriveRecommendationStatus(newest),
+    // TEMPORARY (Phase 3c item 1): the category / size_estimate / how_it_works
+    // columns arrive with the Phase 3c migration (item 2/3). Until then every
+    // row reads like a legacy row: "other", no size estimate, no "How it works".
+    category: "other",
+    sizeEstimate: null,
+    howItWorks: null,
   };
 }

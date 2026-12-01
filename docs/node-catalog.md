@@ -108,5 +108,53 @@ What the model may put in `params` for each node. Schemas are strict (unknown ke
 
 Not offered in v1 (by design): deleting or overwriting data, raw SQL, file operations, reading mail, literal destinations (every address, channel, id, and host is a `YOUR_…` placeholder the user fills in after import).
 
+## Plain-language explanations (Phase 3c, D-75)
+Each profile's `explain(params)` returns `{ text, effect, placeholders }` (`contract.md` section 11 "Phase 3c" backend items 5-6). Built by code from the validated FlowSpec params, never by a model; deterministic.
+
+**Rendering helpers (`src/lib/explain/text.ts`):**
+- `T(x)` text preview of a `Text` or string `Value`: (1) replace each `{{ … }}` with `{` + summary + `}`: `$json` path → the path without `$json` and the leading dot (`$json.order.id` → `order.id`; `["a b"]` → `a b`, `[0]` → `[0]`, segments joined by `.` except `[n]`); `$node["L"].json` path → `L: path`; a comparison → `left op right` with refs summarized and literals as written; (2) collapse every run of whitespace (including line breaks) to one space and trim; (3) if longer than 80 characters, keep the first 79 and add `…`; (4) wrap in straight double quotes. Numbers and booleans render as written, without quotes.
+- `L(list)` field list: names (or `FieldPath`s) joined with ", " and " and " before the last; more than 5 → the first 5, then " and <n> more".
+- Placeholders render as the bare token (`YOUR_SLACK_CHANNEL`); conditions as `T(left) <op> T(right)` with op words: equals "is", notEquals "is not", contains "contains", notContains "does not contain", gt "is greater than", gte "is at least", lt "is less than", lte "is at most", exists "exists", notExists "does not exist", isTrue "is true", isFalse "is false"; several conditions joined with " and " / " or " per `combine`.
+- `describeCron(cron)` (`cron.ts`), first match: `*/N * * * *` → "every N minutes" ("every minute" for N = 1, also for `* * * * *`); `0 */N * * *` → "every N hours"; `0 * * * *` → "every hour"; `M H * * *` → "every day at HH:MM"; `M H * * D` (single D 0-6) → "every <Sunday..Saturday> at HH:MM"; `M H * * 1-5` → "every weekday at HH:MM"; `M H D * *` (single D 1-31) → "on day D of every month at HH:MM"; anything else → "on the schedule `<cron>`" (shown as written, no backticks in the output). `M`, `H` single numbers; HH:MM zero-padded, 24-hour.
+
+**Sentences, effects, and placeholder roles** (`effect` null unless stated; `placeholders` empty unless stated; any `YOUR_…` inside a `Text` gets role "A value used in the text of this step"):
+
+| Node | `text` | `effect` (kind: target) | Placeholder roles |
+|---|---|---|---|
+| `manualTrigger` | "Starts when you click Execute workflow in n8n." | | |
+| `webhook` | "Starts when a service sends a <method> request to this flow's webhook URL (path <path>)." + respond `immediately` " n8n answers at once." / `respondNode` " A later step sends the answer." | | |
+| `scheduleTrigger` | "Starts <describeCron>, in your n8n time zone." | | |
+| `respondToWebhook` | "Answers the caller with status <statusCode>" + (body non-empty: " and the fields <L(body names)>") + "." | | |
+| `if` | "Checks whether <conditions>. Matching items go down the true path, the rest down the false path." | | |
+| `filter` | "Keeps only items where <conditions> and drops the rest." | | |
+| `switch` | "Sends each item down a path by <T(value)>: <L(cases as T)>" + (fallback ? ", or down the fallback path when nothing matches." : ". Items that match no case stop here.") | | |
+| `set` | "Sets the fields <L(names)>" + (keepOtherFields ? " and keeps all other fields." : " and drops all other fields.") | | |
+| `merge` | "Combines the items from both incoming paths into one list." | | |
+| `splitInBatches` | "Works through the items <batchSize> at a time, repeating the loop path until all are done." | | |
+| `splitOut` | "Turns each entry of the list field <field> into its own item." | | |
+| `aggregate` | "Collects all items into one item with the list field <as>." | | |
+| `sort` | "Sorts the items by " + L(each "<field> (ascending)" / "<field> (descending)") + "." | | |
+| `limit` | "Keeps only the <first\|last> <maxItems> items." ("item" when 1) | | |
+| `removeDuplicates` | fields empty → "Removes items that are exact duplicates." else "Removes items that repeat the same <L(fields)>." | | |
+| `renameKeys` | "Renames " + L(each "<from> to <to>") + "." | | |
+| `dateTime` | now → "Writes the current date and time into the field <as>."; format → "Formats <T(value)> as <yyyy-MM-dd \| yyyy-MM-dd HH:mm \| an ISO date> into the field <as>." | | |
+| `wait` | "Waits <n> seconds before continuing." (when divisible by 60: "<n/60> minutes"; singular for 1) | | |
+| `noOp` | "Does nothing; it only joins paths or marks a point in the flow." | | |
+| `stopAndError` | "Stops the flow with the error <T(message)>." | | |
+| `httpRequest` | "Sends a <method> request to <T(path)> on your API (<baseUrl>)" + (query: " with the query fields <L>") + (jsonBody: " and a JSON body with the fields <L>") + "." | callsExternal: "<method> <baseUrl><path as T without quotes>" | baseUrl: "The base address of your API" |
+| `emailSend` | "Sends an email from <from> to <to> with the subject <T(subject)>." | sendsMessages: "Email to <to>" | from: "The sender email address"; to: "The recipient email address" |
+| `slack` | "Posts the message <T(text)> to your Slack channel <channel>." | sendsMessages: "Slack channel <channel>" | channel: "The Slack channel to post in" |
+| `discord` | "Posts the message <T(text)> to the channel of your Discord webhook." | sendsMessages: "Discord channel of your webhook" | |
+| `telegram` | "Sends the message <T(text)> to your Telegram chat <chatId>." | sendsMessages: "Telegram chat <chatId>" | chatId: "The Telegram chat id" |
+| `gmail` | "Sends an email from your Gmail account to <to> with the subject <T(subject)>." | sendsMessages: "Gmail to <to>" | to: "The recipient email address" |
+| `googleSheets` | append → "Adds a row with the columns <L> to the sheet <sheetName> in your Google spreadsheet <documentId>."; read → "Reads the rows of the sheet <sheetName> in your Google spreadsheet <documentId>." | append only, writesData: "Google Sheets <documentId> / <sheetName>" | documentId: "The id of your Google spreadsheet"; sheetName: "The sheet (tab) name" |
+| `notion` | "Creates a page titled <T(title)> in your Notion database <databaseId>." | writesData: "Notion database <databaseId>" | databaseId: "The id of your Notion database" |
+| `airtable` | "Creates a record with the fields <L> in the table <table> of your Airtable base <baseId>." | writesData: "Airtable <baseId> / <table>" | baseId: "The id of your Airtable base"; table: "The Airtable table name" |
+| `github` | "Opens an issue titled <T(title)> in your GitHub repository <owner>/<repo>." | writesData: "GitHub issues in <owner>/<repo>" | owner: "The GitHub account or organization"; repo: "The GitHub repository name" |
+| `postgres` | insert → "Inserts a row with the columns <L> into the Postgres table <table>."; select → "Reads up to <limit> rows from the Postgres table <table>." | insert only, writesData: "Postgres table <table>" | |
+| `supabase` | as `postgres` with "Supabase table" | insert only, writesData: "Supabase table <table>" | |
+
+Each `text` is at most 1,000 characters by construction (previews capped at 80, lists at 5 names); a test asserts it for every conformance node.
+
 ## Per-node simulation support
 Each node profile has `simulation: "full" | "stubbed"`, `inputs` (count, 2 for `merge`, else 1, 0 for triggers), `outputs` (count, 2 for `if`, N for `switch`, 2 for `splitInBatches`, 0 for `stopAndError`, else 1), and a default fixture for `stubbed` nodes. Tier 1 is `full`. Tier 2 is `stubbed` (returns mock data, never calls out). Every listed node is simulatable and the validator rejects expressions outside the supported subset, so every Valid flow can run in the simulator (`testing.md`).
