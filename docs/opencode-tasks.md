@@ -212,6 +212,18 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 
 **Coordinator review (2026-12-01):** accepted. Only listed files changed; 528 frontend tests pass. Model: `opencode/deepseek-v4.1-flash-free`.
 
+### OC-13 · Phase 3c review fixes (UI) · status: assigned
+**Goal:** the UI part of the Phase 3c review fixes: the export review dialog shows what the flow reads, what it answers to webhook callers and a public-webhook notice (S3c-1), full message text (S3c-6), and seven small layout and accessibility fixes (R3c-2..R3c-7, R3c-11).
+**Read first:** `AGENTS.md`; `docs/contract.md` section 11 "Phase 3c review fixes", the **Frontend — OpenCode task OC-13** part (items F1..F10, exact copy and exact tests: follow them literally); `docs/design.md` Phase 3c review dialog; `src/schemas/flow.ts` (`FlowExplanation.effects` now has `readsData`, `repliesToCaller`, `publicTrigger`).
+**Files you may change:** exactly the list under "Files you may change" in that contract part (flows `copy.ts`, `copy.test.ts`, `fixtures.ts`, `export-review-dialog.tsx` and its test, `flow-view.test.tsx`, `flow-explanation-panel.tsx`, `flow-list.tsx`, `flows-view.test.tsx`, `recent-flows.test.tsx`, `flow-canvas.test.tsx` (new); analysis `recommendations-list.tsx`, `how-it-works.tsx`, `sections.test.tsx`; shell `app-shell.tsx`, `sidebar.tsx`, `app-shell.test.tsx`, `sidebar.test.tsx`), plus `docs/opencode-tasks.md` (only the Report and status of OC-13).
+**Do:** items F1..F9 exactly as written in the contract.
+**Acceptance checks:** every test the contract names for F1..F9 exists and passes; only the listed files changed; `npm run typecheck`, `npm run lint`, `npx vitest run`, `npm run build` pass.
+**Report (OpenCode fills in):**
+- Changed:
+- Files touched:
+- Checks:
+- Questions:
+
 <!--
 Template (the coordinator copies this for each task):
 
