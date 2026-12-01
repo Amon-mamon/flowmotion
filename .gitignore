@@ -31,3 +31,6 @@ yarn-error.log*
 # Owner documents (Word files) stay local, never committed
 documents/
 ~$*
+
+# Local Deno check cache (npm run check:worker-deno)
+deno.lock
