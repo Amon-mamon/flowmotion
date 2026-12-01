@@ -1,3 +1,5 @@
+> **Superseded (2026-12-01):** the 3D landing redesign in `docs/design.md` "Landing 3D redesign" and `docs/contract.md` section 11 replaces this plan. Kept for history only.
+
 > **MERGED 2026-11-27 (architect, D-55, D-56):** approved and merged into `docs/design.md` "Landing page" and `docs/contract.md` section 11 "Landing redesign". Those docs are the source of truth; this file is kept for history only.
 
 # LANDING-DESIGN — landing page direction (proposal for owner approval, 2026-11-27)
