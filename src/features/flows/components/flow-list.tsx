@@ -4,6 +4,8 @@ import { AlertCircleIcon, CheckIcon, Loader2Icon, type LucideIcon } from "lucide
 import Link from "next/link";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { CategoryBadge } from "@/features/automation/components/category-badge";
+import { SizeBadge } from "@/features/automation/components/size-badge";
 import { FLOW_COPY } from "@/features/flows/copy";
 import type { FlowStatus, FlowSummary } from "@/features/flows/schemas";
 import { formatDate } from "@/hooks/use-format-date";
@@ -30,7 +32,8 @@ export function FlowListSkeleton() {
 
 /**
  * Flow rows shared by the dashboard "Recent flows" box and the Flows page
- * (design.md): name, repo full name in mono, status (icon plus text), created
+ * (design.md): name with the category badge and, when the flow has a size, the
+ * size badge after it; repo full name in mono, status (icon plus text), created
  * date; each row links to its flow page. All values render as plain text.
  */
 export function FlowList({ flows }: { flows: readonly FlowSummary[] }) {
@@ -46,7 +49,11 @@ export function FlowList({ flows }: { flows: readonly FlowSummary[] }) {
               className="flex flex-col gap-2 rounded-xl border border-border bg-card p-4 transition-colors hover:border-primary focus-visible:border-ring focus-visible:outline-none sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate font-medium">{flow.name}</span>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="truncate font-medium">{flow.name}</span>
+                  <CategoryBadge category={flow.category} />
+                  {flow.size === null ? null : <SizeBadge size={flow.size} />}
+                </div>
                 <span className="truncate font-mono text-xs text-muted-foreground">{flow.repoFullName}</span>
               </div>
               <div className="flex shrink-0 items-center gap-4 text-sm">

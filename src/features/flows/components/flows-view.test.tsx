@@ -47,6 +47,27 @@ describe("FlowsView (design.md Flows page, D-61)", () => {
     expect(screen.queryByText("Showing your 20 most recent flows.")).toBeNull();
   });
 
+  it("shows the category badge on every row and the size badge only for ready flows", async () => {
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: flowSummaries }) }]);
+    renderWithQuery(<FlowsView />);
+    await waitFor(() => expect(flowLinks()).toHaveLength(flowSummaries.length));
+    const labels: Record<FlowSummary["status"], string> = { generating: "Generating", ready: "Ready", failed: "Failed" };
+    for (const flow of flowSummaries) {
+      const link = row(flow.id);
+      const r = within(link);
+      expect(link.querySelector(`[data-category="${flow.category}"]`)).not.toBeNull();
+      if (flow.size === null) {
+        expect(link.querySelector("[data-size]")).toBeNull();
+      } else {
+        expect(link.querySelector(`[data-size="${flow.size}"]`)).not.toBeNull();
+      }
+      expect(r.getByText(labels[flow.status])).toBeInTheDocument();
+    }
+    const ready = row(flowSummaries[1]!.id);
+    expect(within(ready).getByText("Notifications and alerts")).toHaveAttribute("data-category", "notifications");
+    expect(within(ready).getByText("Advanced")).toHaveAttribute("data-size", "advanced");
+  });
+
   it("an error envelope shows Could not load flows and Try again refetches", async () => {
     let calls = 0;
     const fetchMock = mockFetch([

@@ -44,6 +44,21 @@ describe("RecentFlows (design.md Dashboard Recent flows)", () => {
     expect(statuses).toEqual(new Set(["generating", "ready", "failed"]));
   });
 
+  it("shows both badges after the name for a ready flow and no size badge otherwise", async () => {
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: flowSummaries }) }]);
+    renderWithQuery(<RecentFlows />);
+    await waitFor(() => expect(screen.getAllByRole("link")).toHaveLength(flowSummaries.length));
+    for (const flow of flowSummaries) {
+      const link = row(flow.id);
+      expect(link.querySelector(`[data-category="${flow.category}"]`)).not.toBeNull();
+      if (flow.size === null) expect(link.querySelector("[data-size]")).toBeNull();
+      else expect(link.querySelector(`[data-size="${flow.size}"]`)).not.toBeNull();
+    }
+    const ready = within(row(flowSummaries[1]!.id));
+    expect(ready.getByText("Notifications and alerts")).toHaveAttribute("data-category", "notifications");
+    expect(ready.getByText("Advanced")).toHaveAttribute("data-size", "advanced");
+  });
+
   it("an empty list shows No flows yet", async () => {
     mockFetch([{ match: isFlows, respond: () => ok({ flows: [] }) }]);
     renderWithQuery(<RecentFlows />);

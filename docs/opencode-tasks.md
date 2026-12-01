@@ -186,7 +186,7 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 
 **Coordinator review (2026-12-01):** accepted. Only listed files changed; no HTML injection; Download disabled until the checkbox is ticked and the dialog body remounts on open so the checkbox resets. Model: `opencode/deepseek-v4.1-flash-free`.
 
-### OC-12 · Phase 3c: category and size badges on the Flows page and dashboard rows · status: assigned
+### OC-12 · Phase 3c: category and size badges on the Flows page and dashboard rows · status: accepted
 **Goal:** Phase 3c frontend item 5 and its tests from item 6. Each flow row on `/flows` and in the dashboard "Recent flows" box shows the category badge and, for ready flows, the size badge.
 **Read first:** `AGENTS.md`; `docs/contract.md` section 6 "Phase 3c" (`FlowSummary.category`, `FlowSummary.size`); `docs/design.md` Flows page and Recent flows rows (Phase 3c row badges); `src/features/automation/components/{category-badge,size-badge}.tsx` (reuse, do not change).
 **Files you may change:**
@@ -204,10 +204,13 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 - Only the listed files changed.
 - `npm run typecheck`, `npm run lint`, `npx vitest run src/features`, `npm run build` pass.
 **Report (OpenCode fills in):**
-- Changed:
-- Files touched:
-- Checks:
-- Questions:
+- Changed: `FlowList` (shared by `/flows` and the dashboard "Recent flows" box) now renders, after the flow name, the `CategoryBadge` for every row and the `SizeBadge` only when `flow.size` is not null. Both are the existing `src/features/automation/components/{category-badge,size-badge}.tsx` components, imported unchanged; the name and badges sit in one wrapping flex row (`min-w-0 flex-wrap items-center gap-2`) inside the existing left column, so the mono repo line, status, date, link and all other row markup are as before. No HTML injection: the badges take only the enum values `flow.category` / `flow.size` from the DTO and render `CATEGORY_LABEL` / `SIZE_LABEL` from `src/features/automation/copy.ts`; server text stays React text.
+- Files touched: `src/features/flows/components/flow-list.tsx`, `src/features/flows/components/flows-view.test.tsx`, `src/features/flows/components/recent-flows.test.tsx`, `docs/opencode-tasks.md` (this Report and status only). `src/features/flows/fixtures.ts` needed no change: OC-11 already gave the `FlowSummary` rows a category and size (`flowSummaries` = generating row with `category: "other"` / `size: null`, ready row with `notifications` / `advanced`, failed row with `size: null`), which is exactly what item 2 asks for.
+- Tests: one new case in each list test. `/flows` (`flows-view.test.tsx`): every row has a `[data-category="<category>"]` badge, a row with `size === null` has no `[data-size]` element, the ready row has `data-size="advanced"`, and the exact labels "Notifications and alerts" and "Advanced" are asserted. Dashboard (`recent-flows.test.tsx`): the same category/size assertions for every row, so the generating and failed rows show no size badge. Both tests fail without the new markup (no `[data-category]` element). All existing rows tests are unchanged and still pass.
+- Checks: `npm run typecheck` pass; `npm run lint` pass; `npx vitest run src/features` pass (36 files, 528 tests); `npm run build` pass (Next.js 16.4.6, 23/23 pages generated).
+- Questions: none. Note: the badges are static markup inside the row's `<Link>`, so a click on them follows the link; `Badge` renders a `<span>`, so no interactive element is nested inside the anchor.
+
+**Coordinator review (2026-12-01):** accepted. Only listed files changed; 528 frontend tests pass. Model: `opencode/deepseek-v4.1-flash-free`.
 
 <!--
 Template (the coordinator copies this for each task):
