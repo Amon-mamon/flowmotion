@@ -68,10 +68,16 @@ describe("flow copy (design.md exact strings)", () => {
       reviewDescription:
         "Check what this flow does and what you need to set up before you import it into n8n.",
       effectsHeading: "What it does outside n8n",
+      readsDataLabel: "Reads data from",
       sendsMessagesLabel: "Sends messages to",
       writesDataLabel: "Writes data to",
       callsLabel: "Calls",
-      noEffects: "This flow does not send messages, write data, or call other services.",
+      repliesToCallerLabel: "Answers the webhook caller with",
+      publicTriggerNotice: "Anyone who has this flow's webhook URL can start it.",
+      publicTriggerAdvice:
+        "Before you activate the workflow, turn on authentication in the Webhook node in n8n, unless the flow is meant to be public.",
+      noEffects:
+        "This flow does not read or write data, send messages, call other services, or answer a webhook caller.",
       fillInHeading: "Fill in after import",
       nothingToFillIn: "Nothing to fill in.",
       reviewCheckbox: "I understand what this flow does and what I need to set up in n8n.",

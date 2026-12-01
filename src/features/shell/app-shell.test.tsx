@@ -21,6 +21,23 @@ function renderShell() {
   return screen.getByRole("complementary", { name: "Sidebar" });
 }
 
+/** The sidebar shortcut only acts at lg and up (R3c-7). */
+function stubViewport(large: boolean) {
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn((query: string) => ({
+      matches: query.includes("min-width: 1024px") ? large : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  );
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   // Reset to expanded for the next test (module state and storage).
@@ -41,7 +58,8 @@ describe("AppShell sidebar collapse (owner request 2026-12-01)", () => {
     expect(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBe("0");
   });
 
-  it("Cmd+B toggles, but not while typing in a field", () => {
+  it("Cmd+B toggles at lg, but not while typing in a field", () => {
+    stubViewport(true);
     const aside = renderShell();
     fireEvent.keyDown(window, { key: "b", metaKey: true });
     expect(aside).toHaveAttribute("data-collapsed", "true");
@@ -54,5 +72,15 @@ describe("AppShell sidebar collapse (owner request 2026-12-01)", () => {
 
     fireEvent.keyDown(window, { key: "b", ctrlKey: true });
     expect(aside).toHaveAttribute("data-collapsed", "false");
+  });
+
+  it("Ctrl+B below lg is not prevented and does not change the sidebar (R3c-7)", () => {
+    stubViewport(false);
+    const aside = renderShell();
+    const event = new KeyboardEvent("keydown", { key: "b", ctrlKey: true, cancelable: true, bubbles: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(aside).toHaveAttribute("data-collapsed", "false");
+    expect(window.localStorage.getItem(SIDEBAR_STORAGE_KEY)).toBeNull();
   });
 });

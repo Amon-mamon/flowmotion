@@ -3,7 +3,14 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ExportReviewDialog } from "@/features/flows/components/export-review-dialog";
-import { minimalFlow, readyExplanation, readyFlow } from "@/features/flows/fixtures";
+import {
+  minimalExplanation,
+  minimalFlow,
+  readyExplanation,
+  readyFlow,
+  scheduleFlow,
+  webhookFlow,
+} from "@/features/flows/fixtures";
 import type { FlowDetail } from "@/features/flows/schemas";
 import { mockFetch, renderWithQuery } from "@/features/test-utils/render";
 
@@ -91,14 +98,61 @@ describe("ExportReviewDialog (design.md Phase 3c, D-76)", () => {
     expect(dialog.getByRole("button", { name: "Download n8n JSON" })).toBeDisabled();
   });
 
-  it("shows the single no-effects sentence when all three lists are empty", () => {
-    const dialog = open(minimalFlow);
+  it("shows the single no-effects sentence when all five lists are empty and the trigger is not public", () => {
+    const dialog = open(scheduleFlow);
     expect(
-      dialog.getByText("This flow does not send messages, write data, or call other services."),
+      dialog.getByText(
+        "This flow does not read or write data, send messages, call other services, or answer a webhook caller.",
+      ),
     ).toBeInTheDocument();
     expect(dialog.getByText("This flow has no steps after the trigger.")).toBeInTheDocument();
     expect(dialog.getByText("Nothing to fill in.")).toBeInTheDocument();
     expect(dialog.queryByText("Sends messages to")).not.toBeInTheDocument();
+    expect(dialog.queryByText("Reads data from")).not.toBeInTheDocument();
+    expect(dialog.queryByText("Answers the webhook caller with")).not.toBeInTheDocument();
+    expect(dialog.queryByText("Anyone who has this flow's webhook URL can start it.")).not.toBeInTheDocument();
+  });
+
+  it("shows the public webhook notice, reads data, and the webhook caller answer (S3c-1)", () => {
+    const dialog = open(webhookFlow);
+    expect(dialog.getByText("Anyone who has this flow's webhook URL can start it.")).toBeInTheDocument();
+    expect(
+      dialog.getByText(
+        "Before you activate the workflow, turn on authentication in the Webhook node in n8n, unless the flow is meant to be public.",
+      ),
+    ).toBeInTheDocument();
+    expect(dialog.getByText("Reads data from")).toBeInTheDocument();
+    expect(dialog.getByText("Postgres table orders")).toBeInTheDocument();
+    expect(dialog.getByText("Answers the webhook caller with")).toBeInTheDocument();
+    expect(dialog.getByText("Status 200 with the fields ok and count")).toBeInTheDocument();
+    expect(dialog.queryByText("Sends messages to")).not.toBeInTheDocument();
+    expect(dialog.queryByText(/does not read or write data/)).not.toBeInTheDocument();
+  });
+
+  it("shows only the notice when the lists are empty but the trigger is public", () => {
+    const dialog = open({
+      ...minimalFlow,
+      explanation: { ...minimalExplanation, effects: { ...minimalExplanation.effects, publicTrigger: true } },
+    });
+    expect(dialog.getByText("Anyone who has this flow's webhook URL can start it.")).toBeInTheDocument();
+    expect(dialog.queryByText(/does not read or write data/)).not.toBeInTheDocument();
+    expect(dialog.queryByText("Sends messages to")).not.toBeInTheDocument();
+  });
+
+  it("renders a 900-character step text in full (S3c-6)", () => {
+    const text = "Reads the full order and checks every field. ".repeat(20).trimEnd().padEnd(900, "x");
+    expect(text).toHaveLength(900);
+    const dialog = open({
+      ...readyFlow,
+      explanation: {
+        ...readyExplanation,
+        steps: readyExplanation.steps.map((step) =>
+          step.nodeKey === "fetch_order" ? { ...step, text } : step,
+        ),
+      },
+    });
+    expect(dialog.getByText(text)).toBeInTheDocument();
+    expect(dialog.getByText(text).textContent).toBe(text);
   });
 
   it("shows only the notice, the checkbox, and the footer when the explanation is null", () => {

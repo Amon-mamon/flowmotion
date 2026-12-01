@@ -47,6 +47,15 @@ describe("FlowsView (design.md Flows page, D-61)", () => {
     expect(screen.queryByText("Showing your 20 most recent flows.")).toBeNull();
   });
 
+  it("the flow name can shrink and still truncates (R3c-2)", async () => {
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: flowSummaries }) }]);
+    renderWithQuery(<FlowsView />);
+    await waitFor(() => expect(flowLinks()).toHaveLength(flowSummaries.length));
+    for (const flow of flowSummaries) {
+      expect(within(row(flow.id)).getByText(flow.name)).toHaveClass("min-w-0", "max-w-full", "truncate");
+    }
+  });
+
   it("shows the category badge on every row and the size badge only for ready flows", async () => {
     mockFetch([{ match: isFlows, respond: () => ok({ flows: flowSummaries }) }]);
     renderWithQuery(<FlowsView />);

@@ -42,36 +42,34 @@ export function HowItWorksDisclosure({ howItWorks }: { howItWorks: HowItWorks })
         {HOW_IT_WORKS_LABEL}
         <ChevronDownIcon aria-hidden="true" className={cn("transition-transform", open && "rotate-180")} />
       </Button>
-      {open ? (
-        <div id={panelId} className="flex flex-col gap-3 text-sm">
-          <div className="flex flex-col gap-1">
-            <Label>{STARTS_WHEN_LABEL}</Label>
-            <p>{howItWorks.trigger}</p>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label>{STEPS_LABEL}</Label>
-            <ol className="flex list-decimal flex-col gap-1 pl-5">
-              {howItWorks.steps.map((step, index) => (
-                <li key={index}>{step}</li>
-              ))}
-            </ol>
-          </div>
-          {howItWorks.requirements.length > 0 ? (
-            <div className="flex flex-col gap-1">
-              <Label>{WHAT_YOU_NEED_LABEL}</Label>
-              <ul className="flex list-disc flex-col gap-1 pl-5">
-                {howItWorks.requirements.map((requirement, index) => (
-                  <li key={index}>{requirement}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-          <div className="flex flex-col gap-1">
-            <Label>{WHY_IT_HELPS_LABEL}</Label>
-            <p>{howItWorks.benefit}</p>
-          </div>
+      <div id={panelId} hidden={!open} className="flex flex-col gap-3 text-sm">
+        <div className="flex flex-col gap-1">
+          <Label>{STARTS_WHEN_LABEL}</Label>
+          <p>{howItWorks.trigger}</p>
         </div>
-      ) : null}
+        <div className="flex flex-col gap-1">
+          <Label>{STEPS_LABEL}</Label>
+          <ol className="flex list-decimal flex-col gap-1 pl-5">
+            {howItWorks.steps.map((step, index) => (
+              <li key={index}>{step}</li>
+            ))}
+          </ol>
+        </div>
+        {howItWorks.requirements.length > 0 ? (
+          <div className="flex flex-col gap-1">
+            <Label>{WHAT_YOU_NEED_LABEL}</Label>
+            <ul className="flex list-disc flex-col gap-1 pl-5">
+              {howItWorks.requirements.map((requirement, index) => (
+                <li key={index}>{requirement}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-1">
+          <Label>{WHY_IT_HELPS_LABEL}</Label>
+          <p>{howItWorks.benefit}</p>
+        </div>
+      </div>
     </div>
   );
 }

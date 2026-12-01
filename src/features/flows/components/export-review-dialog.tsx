@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
-import { DownloadIcon, InfoIcon, KeyRoundIcon } from "lucide-react";
+import { DownloadIcon, InfoIcon, KeyRoundIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -50,11 +50,14 @@ function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }
   const errorCode = download.error instanceof ApiError ? download.error.code : null;
   const explanation = flow.explanation;
   const effects = explanation?.effects;
-  const noEffects =
+  const listsEmpty =
     effects !== undefined &&
+    effects.readsData.length === 0 &&
     effects.sendsMessages.length === 0 &&
     effects.writesData.length === 0 &&
-    effects.callsExternal.length === 0;
+    effects.callsExternal.length === 0 &&
+    effects.repliesToCaller.length === 0;
+  const noEffects = listsEmpty && effects !== undefined && !effects.publicTrigger;
 
   return (
     <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg" data-dialog="export-review">
@@ -90,13 +93,28 @@ function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }
 
           <section className="flex flex-col gap-2">
             <SectionTitle>{FLOW_COPY.effectsHeading}</SectionTitle>
+            {effects.publicTrigger ? (
+              <div
+                role="note"
+                data-notice="review-public-trigger"
+                className="flex items-start gap-2 rounded-lg border border-border bg-background p-3 text-sm"
+              >
+                <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <div className="flex flex-col gap-1">
+                  <p className="break-words">{FLOW_COPY.publicTriggerNotice}</p>
+                  <p className="text-muted-foreground break-words">{FLOW_COPY.publicTriggerAdvice}</p>
+                </div>
+              </div>
+            ) : null}
             {noEffects ? (
               <p className="text-sm text-muted-foreground">{FLOW_COPY.noEffects}</p>
             ) : (
               <>
+                <EffectList label={FLOW_COPY.readsDataLabel} targets={effects.readsData} />
                 <EffectList label={FLOW_COPY.sendsMessagesLabel} targets={effects.sendsMessages} />
                 <EffectList label={FLOW_COPY.writesDataLabel} targets={effects.writesData} />
                 <EffectList label={FLOW_COPY.callsLabel} targets={effects.callsExternal} />
+                <EffectList label={FLOW_COPY.repliesToCallerLabel} targets={effects.repliesToCaller} />
               </>
             )}
           </section>

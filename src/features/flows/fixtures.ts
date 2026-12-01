@@ -278,7 +278,7 @@ export const readyExplanation: FlowExplanation = {
 
 export const minimalSize: FlowSizeInfo = { level: "quick", steps: 1, services: 0, branchPoints: 0 };
 
-/** A ready flow whose three effect lists are all empty. */
+/** A ready flow whose five effect lists are all empty and whose trigger is not public. */
 export const minimalExplanation: FlowExplanation = {
   summary: "It starts when you run the flow by hand in n8n. It has no further steps.",
   trigger: { nodeKey: "start", title: "Start", text: "Starts when you run the flow by hand in n8n." },
@@ -293,6 +293,78 @@ export const minimalExplanation: FlowExplanation = {
   },
   needs: [],
 };
+
+/** Phase 3c review fixes (D-77): a public webhook flow that reads data and answers the caller. */
+export const webhookExplanation: FlowExplanation = {
+  summary:
+    "The order webhook starts this flow. It has 2 steps. It reads data and answers the webhook caller. Anyone who has its webhook URL can start it.",
+  trigger: {
+    nodeKey: "order_webhook",
+    title: "Order webhook",
+    text: "Starts when something posts an order to the webhook.",
+  },
+  steps: [
+    { position: 1, nodeKey: "read_orders", title: "Read orders", text: "Reads the orders table." },
+    { position: 2, nodeKey: "reply_200", title: "Reply 200", text: "Answers the caller with a status and a body." },
+  ],
+  effects: {
+    readsData: ["Postgres table orders"],
+    sendsMessages: [],
+    writesData: [],
+    callsExternal: [],
+    repliesToCaller: ["Status 200 with the fields ok and count"],
+    publicTrigger: true,
+  },
+  needs: [],
+};
+
+const webhookNodes: FlowNodeView[] = [
+  {
+    key: "order_webhook",
+    label: "Order webhook",
+    nodeType: `${base}webhook`,
+    tier: 1,
+    isTrigger: true,
+    params: { path: "orders", method: "POST", respond: "respondNode" },
+    credential: null,
+    sourceFiles: [],
+    notes: null,
+    position: at(0, 0),
+    inputs: 0,
+    outputs: 1,
+    outputLabels: [""],
+  },
+  {
+    key: "read_orders",
+    label: "Read orders",
+    nodeType: `${base}postgres`,
+    tier: 2,
+    isTrigger: false,
+    params: { operation: "select", table: "orders" },
+    credential: "Postgres",
+    sourceFiles: [],
+    notes: null,
+    position: at(1, 0),
+    inputs: 1,
+    outputs: 1,
+    outputLabels: [""],
+  },
+  {
+    key: "reply_200",
+    label: "Reply 200",
+    nodeType: `${base}respondToWebhook`,
+    tier: 1,
+    isTrigger: false,
+    params: { statusCode: 200, body: [{ name: "ok", value: true }] },
+    credential: null,
+    sourceFiles: [],
+    notes: null,
+    position: at(2, 0),
+    inputs: 1,
+    outputs: 1,
+    outputLabels: [""],
+  },
+];
 
 const ready = {
   status: "ready",
@@ -338,6 +410,72 @@ export const minimalFlow = flow(4, {
   ],
   edges: [],
   checklist: emptyChecklist,
+});
+
+/** Phase 3c review fixes (D-77): a schedule flow with empty effect lists and no public trigger. */
+export const scheduleExplanation: FlowExplanation = {
+  summary: "The night schedule starts this flow. It has no further steps.",
+  trigger: {
+    nodeKey: "nightly",
+    title: "Night schedule",
+    text: "Starts when the night schedule fires.",
+  },
+  steps: [],
+  effects: {
+    readsData: [],
+    sendsMessages: [],
+    writesData: [],
+    callsExternal: [],
+    repliesToCaller: [],
+    publicTrigger: false,
+  },
+  needs: [],
+};
+
+export const webhookFlow = flow(5, {
+  status: "ready",
+  n8nVersion: "1.74.3",
+  catalogVersion: "1.74.3",
+  name: "Reply with order count",
+  description: "Reads the orders table and answers the webhook caller.",
+  category: "integrations",
+  size: { level: "quick", steps: 3, services: 1, branchPoints: 0 },
+  explanation: webhookExplanation,
+  nodes: webhookNodes,
+  edges: [edge("order_webhook", 0, "read_orders", 0), edge("read_orders", 0, "reply_200", 0)],
+  checklist: emptyChecklist,
+  importVerified: true,
+});
+
+export const scheduleFlow = flow(6, {
+  status: "ready",
+  n8nVersion: "1.74.3",
+  catalogVersion: "1.74.3",
+  name: "Nightly check",
+  description: null,
+  category: "monitoring",
+  size: { level: "quick", steps: 1, services: 0, branchPoints: 0 },
+  explanation: scheduleExplanation,
+  nodes: [
+    {
+      key: "nightly",
+      label: "Night schedule",
+      nodeType: `${base}scheduleTrigger`,
+      tier: 1,
+      isTrigger: true,
+      params: { rule: "0 2 * * *" },
+      credential: null,
+      sourceFiles: [],
+      notes: null,
+      position: at(0, 0),
+      inputs: 0,
+      outputs: 1,
+      outputLabels: [""],
+    },
+  ],
+  edges: [],
+  checklist: emptyChecklist,
+  importVerified: true,
 });
 
 /** One `failed` flow per job error code. */

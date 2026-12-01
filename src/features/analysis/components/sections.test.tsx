@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -327,6 +328,36 @@ describe("RecommendationsList Phase 3c: categories, sizes, filters", () => {
     ).toBeInTheDocument();
   });
 
+  it("card titles are h4 under each group's h3 (R3c-3)", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    for (const group of document.querySelectorAll("[data-category-group]")) {
+      expect(group.querySelectorAll("h3")).toHaveLength(1);
+      expect(group.querySelectorAll("h4")).toHaveLength(group.querySelectorAll("[data-recommendation]").length);
+    }
+    for (const card of document.querySelectorAll("[data-recommendation]")) {
+      expect(within(card as HTMLElement).getAllByRole("heading", { level: 4 })).toHaveLength(1);
+    }
+  });
+
+  it("falls back to All when the selected category disappears from the list (R3c-5)", () => {
+    const { client, rerender } = renderWithQuery(
+      <RecommendationsList recommendations={doneRecommendations} {...listProps} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reminders (1)" }));
+    expect(groupNames()).toEqual(["reminders"]);
+
+    const other = doneRecommendations[5]!;
+    rerender(
+      <QueryClientProvider client={client}>
+        <RecommendationsList recommendations={[other]} {...listProps} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: "All (1)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /^Reminders/ })).toBeNull();
+    expect(groupNames()).toEqual(["other"]);
+    expect(document.querySelectorAll("[data-recommendation]")).toHaveLength(1);
+  });
+
   it("shows the size legend once above the groups", () => {
     renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
     expect(screen.getByTestId("size-legend").textContent).toBe(SIZE_LEGEND);
@@ -361,10 +392,12 @@ describe("RecommendationsList Phase 3c: categories, sizes, filters", () => {
     const card = cardFor(rec.id);
     const button = within(card).getByRole("button", { name: "How it works" });
     expect(button).toHaveAttribute("aria-expanded", "false");
-    expect(within(card).queryByText("Starts when")).toBeNull();
+    const panel = document.getElementById(button.getAttribute("aria-controls")!);
+    expect(panel).toHaveAttribute("hidden");
 
     fireEvent.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(panel).not.toHaveAttribute("hidden");
     expect(within(card).getByText("Starts when")).toBeInTheDocument();
     expect(within(card).getByText(rec.howItWorks!.trigger)).toBeInTheDocument();
     expect(within(card).getByText("Steps")).toBeInTheDocument();
@@ -374,6 +407,22 @@ describe("RecommendationsList Phase 3c: categories, sizes, filters", () => {
     expect(within(card).getByText(rec.howItWorks!.requirements[0]!)).toBeInTheDocument();
     expect(within(card).getByText("Why it helps")).toBeInTheDocument();
     expect(within(card).getByText(rec.howItWorks!.benefit)).toBeInTheDocument();
+  });
+
+  it("keeps the controlled panel in the DOM and hidden while collapsed (R3c-4)", () => {
+    const rec = doneRecommendations[1]!;
+    renderWithQuery(<RecommendationsList recommendations={[rec]} {...listProps} />);
+    const card = cardFor(rec.id);
+    const button = within(card).getByRole("button", { name: "How it works" });
+    const panelId = button.getAttribute("aria-controls")!;
+    const collapsed = document.getElementById(panelId);
+    expect(collapsed).not.toBeNull();
+    expect(collapsed).toHaveAttribute("hidden");
+
+    fireEvent.click(button);
+    const expanded = document.getElementById(panelId);
+    expect(expanded).not.toBeNull();
+    expect(expanded).not.toHaveAttribute("hidden");
   });
 
   it("omits What you need when requirements is empty", () => {

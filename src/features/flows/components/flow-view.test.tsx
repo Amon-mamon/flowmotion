@@ -399,6 +399,18 @@ describe("FlowView: How this automation works (Phase 3c)", () => {
     );
   });
 
+  it("the selected row carries aria-current (R3c-6)", async () => {
+    serve(readyFlow);
+    view(readyFlow);
+    const panel = within(await screen.findByTestId("flow-explanation"));
+    expect(document.querySelectorAll("[data-explanation-node-key][aria-current='true']")).toHaveLength(0);
+
+    fireEvent.click(panel.getByRole("button", { name: /3\. Fetch order details/ }));
+    const current = document.querySelectorAll("[data-explanation-node-key][aria-current='true']");
+    expect(current).toHaveLength(1);
+    expect(current[0]).toHaveAttribute("data-explanation-node-key", "fetch_order");
+  });
+
   it("a single-node flow shows the no-steps sentence", async () => {
     serve(minimalFlow);
     view(minimalFlow);

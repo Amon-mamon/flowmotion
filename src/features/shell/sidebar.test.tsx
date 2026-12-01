@@ -14,6 +14,7 @@ import { mockFetch, ok, renderWithQuery } from "@/features/test-utils/render";
 afterEach(() => {
   vi.unstubAllGlobals();
   pathname = "/integrations";
+  Object.defineProperty(window.navigator, "platform", { value: "", configurable: true });
 });
 
 function renderSidebar() {
@@ -106,5 +107,23 @@ describe("Sidebar collapse toggle (owner request 2026-12-01)", () => {
     expect(within(link).getByText("Flows")).toHaveClass("sr-only");
     fireEvent.click(button);
     expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Ctrl+B in the toggle title off macOS (R3c-7)", () => {
+    Object.defineProperty(window.navigator, "platform", { value: "Win32", configurable: true });
+    renderWith({ onToggleCollapsed: vi.fn() });
+    expect(screen.getByRole("button", { name: SIDEBAR_COPY.collapse })).toHaveAttribute(
+      "title",
+      "Collapse sidebar (Ctrl+B)",
+    );
+  });
+
+  it("shows ⌘B in the toggle title on macOS (R3c-7)", () => {
+    Object.defineProperty(window.navigator, "platform", { value: "MacIntel", configurable: true });
+    renderWith({ onToggleCollapsed: vi.fn() });
+    expect(screen.getByRole("button", { name: SIDEBAR_COPY.collapse })).toHaveAttribute(
+      "title",
+      "Collapse sidebar (⌘B)",
+    );
   });
 });

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useSyncExternalStore } from "react";
 
 import { FlowMark } from "@/components/shared/flow-mark";
 import { Wordmark } from "@/components/shared/wordmark";
@@ -28,6 +29,22 @@ export const SIDEBAR_COPY = {
   expand: "Expand sidebar",
 } as const;
 
+/**
+ * Shortcut label for the toggle title. The server (and the hydrating first
+ * render) says "Ctrl+B"; macOS is read once the client store is consulted.
+ */
+function subscribeToPlatform(): () => void {
+  return () => {};
+}
+
+const isMacPlatform = () => /Mac|iPhone|iPad/.test(navigator.platform);
+const serverIsMac = () => false;
+
+function useShortcutLabel(): string {
+  const isMac = useSyncExternalStore(subscribeToPlatform, isMacPlatform, serverIsMac);
+  return isMac ? "⌘B" : "Ctrl+B";
+}
+
 export interface SidebarContentProps {
   onNavigate?: () => void;
   /** Desktop only: icon rail instead of the full sidebar. */
@@ -37,6 +54,7 @@ export interface SidebarContentProps {
 }
 
 function Header({ collapsed, onToggleCollapsed }: Pick<SidebarContentProps, "collapsed" | "onToggleCollapsed">) {
+  const shortcut = useShortcutLabel();
   if (collapsed && onToggleCollapsed) {
     // Collapsed: the Flow Motion mark is the toggle; on hover or focus it turns into the expand icon.
     return (
@@ -46,7 +64,7 @@ function Header({ collapsed, onToggleCollapsed }: Pick<SidebarContentProps, "col
           onClick={onToggleCollapsed}
           aria-label={SIDEBAR_COPY.expand}
           aria-expanded={false}
-          title={`${SIDEBAR_COPY.expand} (⌘B)`}
+          title={`${SIDEBAR_COPY.expand} (${shortcut})`}
           className="group relative flex size-10 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <FlowMark className="transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0" />
@@ -67,7 +85,7 @@ function Header({ collapsed, onToggleCollapsed }: Pick<SidebarContentProps, "col
           onClick={onToggleCollapsed}
           aria-label={SIDEBAR_COPY.collapse}
           aria-expanded={true}
-          title={`${SIDEBAR_COPY.collapse} (⌘B)`}
+          title={`${SIDEBAR_COPY.collapse} (${shortcut})`}
           className="flex size-8 items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <PanelLeftCloseIcon aria-hidden="true" className="size-4" />

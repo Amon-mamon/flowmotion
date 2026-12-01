@@ -45,6 +45,7 @@ export function FlowExplanationPanel({ explanation }: { explanation: FlowExplana
           onClick={() => selectNode(explanation.trigger.nodeKey)}
           data-explanation-node-key={explanation.trigger.nodeKey}
           data-selected={selectedNodeKey === explanation.trigger.nodeKey ? "true" : undefined}
+          aria-current={selectedNodeKey === explanation.trigger.nodeKey ? "true" : undefined}
           aria-haspopup="dialog"
           className={rowClass(explanation.trigger.nodeKey)}
         >
@@ -66,6 +67,7 @@ export function FlowExplanationPanel({ explanation }: { explanation: FlowExplana
                   onClick={() => selectNode(step.nodeKey)}
                   data-explanation-node-key={step.nodeKey}
                   data-selected={selectedNodeKey === step.nodeKey ? "true" : undefined}
+                  aria-current={selectedNodeKey === step.nodeKey ? "true" : undefined}
                   aria-haspopup="dialog"
                   className={rowClass(step.nodeKey)}
                 >

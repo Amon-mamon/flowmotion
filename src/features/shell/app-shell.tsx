@@ -57,6 +57,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (event.key.toLowerCase() !== "b" || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      // The desktop sidebar is only visible from lg up; below that the sheet owns navigation.
+      if (!window.matchMedia("(min-width: 1024px)").matches) return;
       event.preventDefault();
       toggleCollapsed();
     }

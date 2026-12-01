@@ -57,7 +57,7 @@ function RecommendationCard({
       </div>
 
       <div className="flex min-w-0 flex-col gap-1">
-        <h3 className="text-base leading-snug font-medium">{rec.title}</h3>
+        <h4 className="text-base leading-snug font-medium">{rec.title}</h4>
         <p className="text-sm text-muted-foreground">{rec.description}</p>
         {rec.howItWorks ? <HowItWorksDisclosure howItWorks={rec.howItWorks} /> : null}
       </div>
@@ -147,7 +147,9 @@ export function RecommendationsList({
     recommendations: recommendations.filter((rec) => rec.category === category),
   })).filter((group) => group.recommendations.length > 0);
 
-  const shown = selected === "all" ? groups : groups.filter((group) => group.category === selected);
+  const effective =
+    selected !== "all" && groups.some((group) => group.category === selected) ? selected : "all";
+  const shown = effective === "all" ? groups : groups.filter((group) => group.category === effective);
   const hasSize = recommendations.some((rec) => rec.sizeEstimate !== null);
 
   return (
@@ -157,7 +159,7 @@ export function RecommendationsList({
           category: group.category,
           count: group.recommendations.length,
         }))}
-        selected={selected}
+        selected={effective}
         onSelect={setSelected}
       />
       {hasSize ? (

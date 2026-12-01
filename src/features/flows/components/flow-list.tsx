@@ -50,7 +50,7 @@ export function FlowList({ flows }: { flows: readonly FlowSummary[] }) {
             >
               <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="truncate font-medium">{flow.name}</span>
+                  <span className="min-w-0 max-w-full truncate font-medium">{flow.name}</span>
                   <CategoryBadge category={flow.category} />
                   {flow.size === null ? null : <SizeBadge size={flow.size} />}
                 </div>
