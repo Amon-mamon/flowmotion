@@ -36,6 +36,8 @@ export const COPY = {
   noSignals: "No automation signals found.",
   signalsShowAll: (count: number) => `Show all (${count})`,
   signalsShowLess: "Show less",
+  signalsSummary: (total: number, kinds: number) =>
+    `${total} ${total === 1 ? "signal" : "signals"} across ${kinds} ${kinds === 1 ? "kind" : "kinds"}`,
   noRecommendations: "No automations found",
   notAnalyzed: "Not analyzed yet",
 } as const;
@@ -123,6 +125,18 @@ export const SIGNAL_HEADING: Readonly<Record<SignalKind, string>> = {
   db_write: "Database writes",
   ci_workflow: "CI workflows",
   env_var: "Environment variables",
+};
+
+/** Why each signal kind matters for automation (owner feedback 2026-12-01). */
+export const SIGNAL_HINT: Readonly<Record<SignalKind, string>> = {
+  route: "Endpoints a flow can call or react to.",
+  webhook: "Incoming events that can start a flow.",
+  schedule: "Timed jobs that can become scheduled flows.",
+  queue_consumer: "Background work that can trigger follow-ups.",
+  messaging: "Email, chat and SMS services your app already uses.",
+  db_write: "Data changes that can trigger alerts, syncs or reports.",
+  ci_workflow: "Build and deploy pipelines worth monitoring.",
+  env_var: "Settings your flows may need. Names only, never values.",
 };
 
 /** exact (design.md): skipped-file reason labels, in display order. */
