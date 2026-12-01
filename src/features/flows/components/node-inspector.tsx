@@ -8,6 +8,7 @@ import { FLOW_COPY, credentialText } from "@/features/flows/copy";
 import { shortNodeType } from "@/features/flows/graph";
 import type { FlowNodeView } from "@/features/flows/schemas";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import type { FlowExplanation } from "@/schemas/flow";
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -19,12 +20,32 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
+ * The "What it does" sentence for `node` (design.md, Phase 3c): the trigger's
+ * text or the matching step's text, found by node key. Null without an
+ * explanation or a matching entry.
+ */
+function whatItDoesText(node: FlowNodeView, explanation: FlowExplanation | null): string | null {
+  if (explanation === null) return null;
+  if (explanation.trigger.nodeKey === node.key) return explanation.trigger.text;
+  return explanation.steps.find((step) => step.nodeKey === node.key)?.text ?? null;
+}
+
+/**
  * Node inspector drawer (design.md): right side, bottom sheet on small
  * screens; closed with Esc or the close button. Read-only in v1; every value
  * is plain text.
  */
-export function NodeInspector({ node, onClose }: { node: FlowNodeView | null; onClose: () => void }) {
+export function NodeInspector({
+  node,
+  explanation,
+  onClose,
+}: {
+  node: FlowNodeView | null;
+  explanation: FlowExplanation | null;
+  onClose: () => void;
+}) {
   const wide = useMediaQuery("(min-width: 640px)", true);
+  const whatItDoes = node === null ? null : whatItDoesText(node, explanation);
 
   return (
     <Sheet
@@ -43,6 +64,11 @@ export function NodeInspector({ node, onClose }: { node: FlowNodeView | null; on
             <SheetDescription className="sr-only">Node details. Read-only.</SheetDescription>
           </SheetHeader>
           <dl className="flex flex-col gap-5 px-4 pb-6">
+            {whatItDoes !== null ? (
+              <Row label={FLOW_COPY.whatItDoesRow}>
+                <span className="break-words">{whatItDoes}</span>
+              </Row>
+            ) : null}
             <Row label={FLOW_COPY.typeRow}>
               <span className="block" data-testid="inspector-short-type">
                 {shortNodeType(node.nodeType)}

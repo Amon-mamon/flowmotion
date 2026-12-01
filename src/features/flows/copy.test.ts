@@ -8,6 +8,7 @@ import {
   flowFailedMessage,
   importNotVerifiedText,
   majorMinor,
+  sizeLine,
   usedByText,
 } from "@/features/flows/copy";
 import type { JobErrorCode } from "@/features/flows/schemas";
@@ -56,6 +57,26 @@ describe("flow copy (design.md exact strings)", () => {
       statusGenerating: "Generating",
       statusReady: "Ready",
       statusFailed: "Failed",
+      explanationHeading: "How this automation works",
+      startsWhen: "Starts when",
+      stepsLabel: "Steps",
+      noSteps: "This flow has no steps after the trigger.",
+      explanationFooter:
+        "Built by Flow Motion from the flow itself, so it matches the file you export.",
+      whatItDoesRow: "What it does",
+      reviewBeforeExport: "Review before export",
+      reviewDescription:
+        "Check what this flow does and what you need to set up before you import it into n8n.",
+      effectsHeading: "What it does outside n8n",
+      sendsMessagesLabel: "Sends messages to",
+      writesDataLabel: "Writes data to",
+      callsLabel: "Calls",
+      noEffects: "This flow does not send messages, write data, or call other services.",
+      fillInHeading: "Fill in after import",
+      nothingToFillIn: "Nothing to fill in.",
+      reviewCheckbox: "I understand what this flow does and what I need to set up in n8n.",
+      cancel: "Cancel",
+      downloaded: "Downloaded. You can close this window.",
     });
   });
 
@@ -103,5 +124,18 @@ describe("flow copy (design.md exact strings)", () => {
     expect(downloadErrorText("RATE_LIMITED")).toBe("Too many requests, try again in a minute");
     expect(downloadErrorText("INTERNAL")).toBe("Could not download the file. Try again.");
     expect(downloadErrorText(null)).toBe("Could not download the file. Try again.");
+  });
+
+  it("size line uses singular forms and omits zero parts (design.md, Phase 3c)", () => {
+    expect(sizeLine({ level: "advanced", steps: 7, services: 3, branchPoints: 1 })).toBe(
+      "7 steps · 3 services · 1 branch point",
+    );
+    expect(sizeLine({ level: "quick", steps: 1, services: 0, branchPoints: 0 })).toBe("1 step");
+    expect(sizeLine({ level: "quick", steps: 1, services: 1, branchPoints: 0 })).toBe(
+      "1 step · 1 service",
+    );
+    expect(sizeLine({ level: "standard", steps: 4, services: 2, branchPoints: 2 })).toBe(
+      "4 steps · 2 services · 2 branch points",
+    );
   });
 });

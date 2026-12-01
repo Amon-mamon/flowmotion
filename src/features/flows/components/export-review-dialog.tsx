@@ -1,0 +1,197 @@
+"use client";
+
+import { useMutation } from "@tanstack/react-query";
+import { DownloadIcon, InfoIcon, KeyRoundIcon } from "lucide-react";
+import { useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ApiError } from "@/features/api/client";
+import { FLOW_COPY, downloadErrorText, importNotVerifiedText } from "@/features/flows/copy";
+import { downloadFlowExport } from "@/features/flows/queries";
+import type { FlowDetail } from "@/features/flows/schemas";
+
+type ReviewFlow = Pick<FlowDetail, "id" | "explanation" | "importVerified" | "n8nVersion">;
+
+function SectionTitle({ children }: { children: string }) {
+  return <h3 className="text-sm font-medium">{children}</h3>;
+}
+
+function EffectList({ label, targets }: { label: string; targets: string[] }) {
+  if (targets.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <ul className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
+        {targets.map((target) => (
+          <li key={target} className="break-words">
+            {target}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The dialog body. It is mounted only while the dialog is open, so the
+ * confirmation checkbox starts unticked and any earlier error or success line
+ * is cleared each time the dialog opens (design.md, Phase 3c).
+ */
+function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }) {
+  const [confirmed, setConfirmed] = useState(false);
+  const download = useMutation({ mutationFn: () => downloadFlowExport(flow.id) });
+  const errorCode = download.error instanceof ApiError ? download.error.code : null;
+  const explanation = flow.explanation;
+  const effects = explanation?.effects;
+  const noEffects =
+    effects !== undefined &&
+    effects.sendsMessages.length === 0 &&
+    effects.writesData.length === 0 &&
+    effects.callsExternal.length === 0;
+
+  return (
+    <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg" data-dialog="export-review">
+      <DialogHeader>
+        <DialogTitle>{FLOW_COPY.reviewBeforeExport}</DialogTitle>
+        <DialogDescription>{FLOW_COPY.reviewDescription}</DialogDescription>
+      </DialogHeader>
+
+      {explanation !== null && effects !== undefined ? (
+        <div className="flex flex-col gap-4">
+          <section className="flex flex-col gap-1">
+            <SectionTitle>{FLOW_COPY.startsWhen}</SectionTitle>
+            <p className="text-sm break-words">{explanation.trigger.text}</p>
+          </section>
+
+          <section className="flex flex-col gap-1">
+            <SectionTitle>{FLOW_COPY.stepsLabel}</SectionTitle>
+            {explanation.steps.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{FLOW_COPY.noSteps}</p>
+            ) : (
+              <ol className="flex flex-col gap-2">
+                {explanation.steps.map((step) => (
+                  <li key={step.nodeKey}>
+                    <p className="text-sm font-medium break-words">
+                      {step.position}. {step.title}
+                    </p>
+                    <p className="text-sm text-muted-foreground break-words">{step.text}</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <SectionTitle>{FLOW_COPY.effectsHeading}</SectionTitle>
+            {noEffects ? (
+              <p className="text-sm text-muted-foreground">{FLOW_COPY.noEffects}</p>
+            ) : (
+              <>
+                <EffectList label={FLOW_COPY.sendsMessagesLabel} targets={effects.sendsMessages} />
+                <EffectList label={FLOW_COPY.writesDataLabel} targets={effects.writesData} />
+                <EffectList label={FLOW_COPY.callsLabel} targets={effects.callsExternal} />
+              </>
+            )}
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <SectionTitle>{FLOW_COPY.fillInHeading}</SectionTitle>
+            {explanation.needs.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{FLOW_COPY.nothingToFillIn}</p>
+            ) : (
+              <ul className="flex flex-col gap-1.5 text-sm">
+                {explanation.needs.map((need) => (
+                  <li key={`${need.kind}:${need.label}`} className="flex items-start gap-2">
+                    {need.kind === "credential" ? (
+                      <KeyRoundIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    ) : null}
+                    <div className="min-w-0">
+                      {need.kind === "placeholder" ? (
+                        <span className="font-mono text-xs break-all">{need.label}</span>
+                      ) : (
+                        <span className="break-words">{need.label}</span>
+                      )}
+                      <p className="text-xs text-muted-foreground break-words">{need.detail}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      ) : null}
+
+      {flow.importVerified ? null : (
+        <div
+          role="note"
+          data-notice="review-import-not-verified"
+          className="flex items-start gap-2 rounded-lg border border-border bg-background p-3 text-sm"
+        >
+          <InfoIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <p>{importNotVerifiedText(flow.n8nVersion)}</p>
+        </div>
+      )}
+
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 shrink-0 accent-primary"
+          checked={confirmed}
+          onChange={(event) => setConfirmed(event.target.checked)}
+        />
+        <span className="break-words">{FLOW_COPY.reviewCheckbox}</span>
+      </label>
+
+      {download.isError ? (
+        <p role="alert" data-notice="review-download-error" className="text-sm text-primary">
+          {downloadErrorText(errorCode)}
+        </p>
+      ) : null}
+      {download.isSuccess ? (
+        <p role="status" data-notice="review-downloaded" className="text-sm text-muted-foreground">
+          {FLOW_COPY.downloaded}
+        </p>
+      ) : null}
+
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button type="button" variant="outline" onClick={onClose}>
+          {FLOW_COPY.cancel}
+        </Button>
+        <Button type="button" disabled={!confirmed || download.isPending} onClick={() => download.mutate()}>
+          <DownloadIcon aria-hidden="true" />
+          {download.isPending ? FLOW_COPY.downloadPending : FLOW_COPY.download}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{FLOW_COPY.exportHelper}</p>
+    </DialogContent>
+  );
+}
+
+/**
+ * "Review before export" dialog (design.md, Phase 3c / D-76): what starts the
+ * flow, its steps, its effects, what to fill in after import, the verification
+ * notice, a confirmation checkbox, and the download. The export route is
+ * unchanged; the dialog is a reading step, not a security control.
+ */
+export function ExportReviewDialog({
+  open,
+  onOpenChange,
+  flow,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  flow: ReviewFlow;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {open ? <ReviewBody flow={flow} onClose={() => onOpenChange(false)} /> : null}
+    </Dialog>
+  );
+}

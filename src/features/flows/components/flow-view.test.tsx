@@ -13,6 +13,7 @@ import {
   failedFlows,
   generatingFlow,
   minimalFlow,
+  readyExplanation,
   readyFlow,
   verifiedFlow,
 } from "@/features/flows/fixtures";
@@ -49,7 +50,10 @@ const view = (flow: FlowDetail) => renderWithQuery(<FlowView flowId={flow.id} po
 
 const analysisHref = (flow: FlowDetail) => `/projects/${flow.projectId}/analysis/${flow.analysisId}`;
 
-const nodeButton = (label: string) => screen.getByRole("button", { name: new RegExp(`^${label}`) });
+const nodeButton = (label: string) => {
+  const canvas = screen.getByRole("region", { name: "Flow canvas" });
+  return within(canvas).getByRole("button", { name: new RegExp(`^${label}`) });
+};
 
 describe("FlowView: loading and errors", () => {
   it("shows a skeleton, then an error state with retry", async () => {
@@ -142,6 +146,35 @@ describe("FlowView: ready", () => {
     expect(screen.queryByText(/Simulated/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Run test/ })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/guarantee/i);
+  });
+
+  it("shows the category badge, size badge, and size line under the heading (Phase 3c)", async () => {
+    serve(readyFlow);
+    view(readyFlow);
+    const badges = within(await screen.findByTestId("flow-badges"));
+    expect(badges.getByText("Notifications and alerts")).toBeInTheDocument();
+    expect(badges.getByText("Advanced")).toBeInTheDocument();
+    expect(badges.getByText("7 steps · 3 services · 1 branch point")).toBeInTheDocument();
+  });
+
+  it("uses the singular size line and omits zero services and branch points", async () => {
+    serve(minimalFlow);
+    view(minimalFlow);
+    const badges = within(await screen.findByTestId("flow-badges"));
+    expect(badges.getByText("Quick")).toBeInTheDocument();
+    expect(badges.getByText("1 step")).toBeInTheDocument();
+    expect(badges.queryByText(/services/)).not.toBeInTheDocument();
+    expect(badges.queryByText(/branch point/)).not.toBeInTheDocument();
+  });
+
+  it("shows the category badge but no size badge while generating", async () => {
+    serve(generatingFlow);
+    view(generatingFlow);
+    const badges = within(await screen.findByTestId("flow-badges"));
+    expect(badges.getByText("Other")).toBeInTheDocument();
+    expect(badges.queryByText("Quick")).not.toBeInTheDocument();
+    expect(badges.queryByText("Standard")).not.toBeInTheDocument();
+    expect(badges.queryByText("Advanced")).not.toBeInTheDocument();
   });
 
   it("canvas renders a card per node with type, Trigger tag, and credential marker, in graph order", async () => {
@@ -313,6 +346,104 @@ describe("FlowView: ready", () => {
   });
 });
 
+describe("FlowView: How this automation works (Phase 3c)", () => {
+  it("shows the summary, trigger, and steps in position order", async () => {
+    serve(readyFlow);
+    view(readyFlow);
+    const panel = within(await screen.findByTestId("flow-explanation"));
+    expect(panel.getByRole("heading", { level: 2, name: "How this automation works" })).toBeInTheDocument();
+    expect(panel.getByText(readyExplanation.summary)).toBeInTheDocument();
+    expect(panel.getByText("Starts when")).toBeInTheDocument();
+
+    const rows = panel.getAllByRole("button");
+    expect(rows.map((row) => row.querySelector("span")?.textContent)).toEqual([
+      "Order webhook",
+      "1. Is paid order",
+      "2. Notify team",
+      "3. Fetch order details",
+      "4. Join branches",
+      "5. Log order",
+      "6. Reply to caller",
+    ]);
+    expect(panel.getByText("Built by Flow Motion from the flow itself, so it matches the file you export."))
+      .toBeInTheDocument();
+  });
+
+  it("a step click selects that node and opens the inspector with What it does first", async () => {
+    serve(readyFlow);
+    view(readyFlow);
+    const panel = within(await screen.findByTestId("flow-explanation"));
+    fireEvent.click(panel.getByRole("button", { name: /3\. Fetch order details/ }));
+
+    const dialogEl = await screen.findByRole("dialog", { name: "Fetch order details" });
+    expect(useFlowCanvasStore.getState().selectedNodeKey).toBe("fetch_order");
+    expect(
+      document.querySelector('[data-explanation-node-key="fetch_order"]'),
+    ).toHaveAttribute("data-selected", "true");
+
+    const terms = Array.from(dialogEl.querySelectorAll("dt")).map((term) => term.textContent);
+    expect(terms[0]).toBe("What it does");
+    expect(within(dialogEl).getByText("Reads the full order from your API.")).toBeInTheDocument();
+  });
+
+  it("the trigger row opens the trigger's inspector and marks the row selected", async () => {
+    serve(readyFlow);
+    view(readyFlow);
+    const panel = within(await screen.findByTestId("flow-explanation"));
+    fireEvent.click(panel.getByRole("button", { name: /^Order webhook/ }));
+    const dialogEl = await screen.findByRole("dialog", { name: "Order webhook" });
+    expect(within(dialogEl).getByText("Starts when the app posts a new order to /orders.")).toBeInTheDocument();
+    expect(document.querySelector('[data-explanation-node-key="order_webhook"]')).toHaveAttribute(
+      "data-selected",
+      "true",
+    );
+  });
+
+  it("a single-node flow shows the no-steps sentence", async () => {
+    serve(minimalFlow);
+    view(minimalFlow);
+    const panel = within(await screen.findByTestId("flow-explanation"));
+    expect(panel.getByText("This flow has no steps after the trigger.")).toBeInTheDocument();
+  });
+
+  it("an explanation string containing <b>x</b> stays literal text", async () => {
+    const flow: FlowDetail = {
+      ...readyFlow,
+      explanation: {
+        ...readyExplanation,
+        summary: "<b>summary</b>",
+        trigger: { ...readyExplanation.trigger, text: "<b>start</b>" },
+        steps: readyExplanation.steps.map((step) =>
+          step.nodeKey === "notify_team" ? { ...step, text: "<b>step</b>" } : step,
+        ),
+      },
+    };
+    serve(flow);
+    view(flow);
+    const panel = within(await screen.findByTestId("flow-explanation"));
+    expect(panel.getByText("<b>summary</b>")).toBeInTheDocument();
+    expect(panel.getByText("<b>step</b>")).toBeInTheDocument();
+    expect(document.body.querySelector("b")).toBeNull();
+
+    fireEvent.click(panel.getByRole("button", { name: /2\. Notify team/ }));
+    const dialogEl = await screen.findByRole("dialog", { name: "Notify team" });
+    expect(within(dialogEl).getByText("<b>step</b>")).toBeInTheDocument();
+    expect(dialogEl.querySelector("b")).toBeNull();
+  });
+
+  it("omits What it does when the flow has no explanation", async () => {
+    const flow: FlowDetail = { ...readyFlow, explanation: null };
+    serve(flow);
+    view(flow);
+    expect(screen.queryByTestId("flow-explanation")).not.toBeInTheDocument();
+    await screen.findByRole("region", { name: "Flow canvas" });
+    fireEvent.click(nodeButton("Notify team"));
+    const dialogEl = await screen.findByRole("dialog", { name: "Notify team" });
+    const terms = Array.from(dialogEl.querySelectorAll("dt")).map((term) => term.textContent);
+    expect(terms[0]).toBe("Type");
+  });
+});
+
 describe("FlowView: export panel", () => {
   const section = (id: string) => within(document.querySelector(`[data-checklist="${id}"]`) as HTMLElement);
 
@@ -338,12 +469,59 @@ describe("FlowView: export panel", () => {
     const warnings = section("warnings").getAllByRole("listitem").map((li) => li.textContent);
     expect(warnings).toEqual([...ALL_WARNINGS]);
 
-    expect(screen.getByRole("button", { name: "Download n8n JSON" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Review before export" })).toBeEnabled();
+  });
+
+  it("opens the review dialog with the explanation, the checkbox, and a download locked until it is ticked", async () => {
+    serve(readyFlow);
+    view(readyFlow);
+    fireEvent.click(await screen.findByRole("button", { name: "Review before export" }));
+
+    const dialog = within(await screen.findByRole("dialog", { name: "Review before export" }));
     expect(
-      screen.getByText(
-        "In n8n, choose Import from File and select this file. Flow Motion does not run flows for you.",
-      ),
+      dialog.getByText("Check what this flow does and what you need to set up before you import it into n8n."),
     ).toBeInTheDocument();
+    expect(dialog.getByText("Starts when")).toBeInTheDocument();
+    expect(dialog.getByText("1. Is paid order")).toBeInTheDocument();
+    expect(dialog.getByText("What it does outside n8n")).toBeInTheDocument();
+    expect(dialog.getByText("Sends messages to")).toBeInTheDocument();
+    expect(dialog.getByText("Writes data to")).toBeInTheDocument();
+    expect(dialog.getByText("Calls")).toBeInTheDocument();
+    expect(dialog.getByText("Fill in after import")).toBeInTheDocument();
+    expect(dialog.getByText("Postgres")).toBeInTheDocument();
+    expect(dialog.getByText("YOUR_API_URL")).toBeInTheDocument();
+
+    const downloadButton = dialog.getByRole("button", { name: "Download n8n JSON" });
+    expect(downloadButton).toBeDisabled();
+    fireEvent.click(
+      dialog.getByRole("checkbox", {
+        name: "I understand what this flow does and what I need to set up in n8n.",
+      }),
+    );
+    expect(downloadButton).toBeEnabled();
+
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("resets the checkbox every time the dialog opens", async () => {
+    serve(readyFlow);
+    view(readyFlow);
+    const open = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Review before export" }));
+      return within(await screen.findByRole("dialog", { name: "Review before export" }));
+    };
+
+    const first = await open();
+    const checkbox = first.getByRole("checkbox");
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+    fireEvent.click(first.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const second = await open();
+    expect(second.getByRole("checkbox")).not.toBeChecked();
+    expect(second.getByRole("button", { name: "Download n8n JSON" })).toBeDisabled();
   });
 
   it("omits the used-by part for entries with no nodes", async () => {
@@ -379,7 +557,7 @@ describe("FlowView: export panel", () => {
     const first = view(readyFlow);
     expect(await screen.findByText("Import into n8n 1.74 not yet verified")).toBeInTheDocument();
     // Export stays allowed.
-    expect(screen.getByRole("button", { name: "Download n8n JSON" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Review before export" })).toBeEnabled();
     first.unmount();
 
     serve(verifiedFlow);
@@ -403,8 +581,11 @@ describe("FlowView: export panel", () => {
     });
 
     view(readyFlow);
-    fireEvent.click(await screen.findByRole("button", { name: "Download n8n JSON" }));
-    const busy = await screen.findByRole("button", { name: "Preparing…" });
+    fireEvent.click(await screen.findByRole("button", { name: "Review before export" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Review before export" }));
+    fireEvent.click(dialog.getByRole("checkbox"));
+    fireEvent.click(dialog.getByRole("button", { name: "Download n8n JSON" }));
+    const busy = await dialog.findByRole("button", { name: "Preparing…" });
     expect(busy).toBeDisabled();
 
     release(
@@ -417,30 +598,35 @@ describe("FlowView: export panel", () => {
       }),
     );
 
-    expect(await screen.findByRole("button", { name: "Download n8n JSON" })).toBeEnabled();
+    expect(await dialog.findByRole("button", { name: "Download n8n JSON" })).toBeEnabled();
+    expect(await dialog.findByText("Downloaded. You can close this window.")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Review before export" })).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url]) => url === `/api/flows/${readyFlow.id}/export`)).toBe(true);
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(downloaded).toEqual({ href: "blob:flow", download: "notify-slack-on-new-orders.n8n.json" });
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:flow");
-    expect(document.querySelector("[data-notice=download-error]")).toBeNull();
+    expect(document.querySelector("[data-notice=review-download-error]")).toBeNull();
   });
 
   it.each([
     ["EXPORT_NOT_VALID", 409, "This flow cannot be exported. Generate it again from the recommendation."],
     ["RATE_LIMITED", 429, "Too many requests, try again in a minute"],
     ["INTERNAL", 500, "Could not download the file. Try again."],
-  ])("%s is shown inline", async (code, status, text) => {
+  ])("%s is shown inline in the dialog", async (code, status, text) => {
     serve(
       readyFlow,
       () => new Response(JSON.stringify({ ok: false, error: { code, message: "server text" } }), { status }),
     );
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     view(readyFlow);
-    fireEvent.click(await screen.findByRole("button", { name: "Download n8n JSON" }));
-    const alert = await screen.findByText(text);
-    expect(alert).toHaveAttribute("data-notice", "download-error");
-    expect(screen.queryByText("server text")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Review before export" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Review before export" }));
+    fireEvent.click(dialog.getByRole("checkbox"));
+    fireEvent.click(dialog.getByRole("button", { name: "Download n8n JSON" }));
+    const alert = await dialog.findByText(text);
+    expect(alert).toHaveAttribute("data-notice", "review-download-error");
+    expect(dialog.queryByText("server text")).not.toBeInTheDocument();
     expect(click).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Download n8n JSON" })).toBeEnabled();
+    expect(dialog.getByRole("button", { name: "Download n8n JSON" })).toBeEnabled();
   });
 });

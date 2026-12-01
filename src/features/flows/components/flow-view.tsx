@@ -10,10 +10,13 @@ import { ErrorState } from "@/components/shared/error-state";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/features/api/client";
+import { CategoryBadge } from "@/features/automation/components/category-badge";
+import { SizeBadge } from "@/features/automation/components/size-badge";
 import { ExportPanel } from "@/features/flows/components/export-panel";
 import { FlowCanvas } from "@/features/flows/components/flow-canvas";
+import { FlowExplanationPanel } from "@/features/flows/components/flow-explanation-panel";
 import { NodeInspector } from "@/features/flows/components/node-inspector";
-import { FLOW_COPY, compatibleText, flowFailedMessage } from "@/features/flows/copy";
+import { FLOW_COPY, compatibleText, flowFailedMessage, sizeLine } from "@/features/flows/copy";
 import { useFlow } from "@/features/flows/queries";
 import type { FlowDetail } from "@/features/flows/schemas";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
@@ -82,6 +85,17 @@ function FlowHeader({ flow }: { flow: FlowDetail }) {
         {FLOW_COPY.backToAnalysis}
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">{flow.name}</h1>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="flow-badges">
+        <CategoryBadge category={flow.category} />
+        {flow.size !== null ? (
+          <>
+            <SizeBadge size={flow.size.level} />
+            <p className="text-sm text-muted-foreground" data-testid="flow-size">
+              {sizeLine(flow.size)}
+            </p>
+          </>
+        ) : null}
+      </div>
       {flow.description !== null ? (
         <p className="max-w-3xl text-sm text-muted-foreground" data-testid="flow-description">
           {flow.description}
@@ -150,11 +164,16 @@ function ReadyState({ flow }: { flow: FlowDetail }) {
 
   return (
     <>
+      {flow.explanation !== null ? <FlowExplanationPanel explanation={flow.explanation} /> : null}
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]" data-flow-state="ready">
         <FlowCanvas flow={flow} />
         <ExportPanel flow={flow} />
       </div>
-      <NodeInspector node={selectedNode} onClose={clearSelection} />
+      <NodeInspector
+        node={selectedNode}
+        explanation={flow.explanation}
+        onClose={clearSelection}
+      />
     </>
   );
 }

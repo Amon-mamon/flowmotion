@@ -1,13 +1,12 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
-import { DownloadIcon, InfoIcon } from "lucide-react";
+import { InfoIcon } from "lucide-react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { ApiError } from "@/features/api/client";
-import { FLOW_COPY, downloadErrorText, importNotVerifiedText, usedByText } from "@/features/flows/copy";
-import { downloadFlowExport } from "@/features/flows/queries";
+import { ExportReviewDialog } from "@/features/flows/components/export-review-dialog";
+import { FLOW_COPY, importNotVerifiedText, usedByText } from "@/features/flows/copy";
 import type { FlowDetail, SetupChecklist } from "@/features/flows/schemas";
 
 const EMPTY_CHECKLIST: SetupChecklist = { credentials: [], placeholders: [], warnings: [] };
@@ -25,17 +24,17 @@ function Group({ id, title, children }: { id: string; title: string; children: R
 
 /**
  * Export panel (design.md): the setup checklist built by the compiler, the
- * "not yet verified" notice, and the n8n JSON download. Shown for `ready`
- * flows only. Flow Motion exports flows; it does not run them.
+ * "not yet verified" notice, and the "Review before export" button that opens
+ * the review dialog. Shown for `ready` flows only. Flow Motion exports flows;
+ * it does not run them.
  */
 export function ExportPanel({
   flow,
 }: {
-  flow: Pick<FlowDetail, "id" | "checklist" | "importVerified" | "n8nVersion">;
+  flow: Pick<FlowDetail, "id" | "checklist" | "importVerified" | "n8nVersion" | "explanation">;
 }) {
   const checklist = flow.checklist ?? EMPTY_CHECKLIST;
-  const download = useMutation({ mutationFn: () => downloadFlowExport(flow.id) });
-  const errorCode = download.error instanceof ApiError ? download.error.code : null;
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   return (
     <section
@@ -110,26 +109,12 @@ export function ExportPanel({
       )}
 
       <div className="flex flex-col gap-2">
-        <Button
-          type="button"
-          size="lg"
-          className="w-full sm:w-fit"
-          disabled={download.isPending}
-          aria-describedby="export-helper"
-          onClick={() => download.mutate()}
-        >
-          <DownloadIcon aria-hidden="true" />
-          {download.isPending ? FLOW_COPY.downloadPending : FLOW_COPY.download}
+        <Button type="button" size="lg" className="w-full sm:w-fit" onClick={() => setReviewOpen(true)}>
+          {FLOW_COPY.reviewBeforeExport}
         </Button>
-        {download.isError ? (
-          <p role="alert" data-notice="download-error" className="text-sm text-primary">
-            {downloadErrorText(errorCode)}
-          </p>
-        ) : null}
-        <p id="export-helper" className="text-xs text-muted-foreground">
-          {FLOW_COPY.exportHelper}
-        </p>
       </div>
+
+      <ExportReviewDialog open={reviewOpen} onOpenChange={setReviewOpen} flow={flow} />
     </section>
   );
 }

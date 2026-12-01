@@ -1,4 +1,5 @@
 import type { JobErrorCode } from "@/features/flows/schemas";
+import type { FlowSizeInfo } from "@/schemas/flow";
 
 /**
  * User-facing copy for the flow UI. Every string here is fixed by
@@ -15,7 +16,15 @@ export const FLOW_COPY = {
   // Canvas
   triggerTag: "Trigger",
 
+  // "How this automation works" panel (Phase 3c, design.md)
+  explanationHeading: "How this automation works",
+  startsWhen: "Starts when",
+  stepsLabel: "Steps",
+  noSteps: "This flow has no steps after the trigger.",
+  explanationFooter: "Built by Flow Motion from the flow itself, so it matches the file you export.",
+
   // Node inspector
+  whatItDoesRow: "What it does",
   typeRow: "Type",
   parametersRow: "Parameters",
   noParameters: "No parameters",
@@ -33,6 +42,20 @@ export const FLOW_COPY = {
   placeholdersHeading: "Values to replace",
   noPlaceholders: "Nothing to replace.",
   warningsHeading: "Check before activating",
+  /** Phase 3c (D-76): the panel's button opens the review dialog. */
+  reviewBeforeExport: "Review before export",
+  /** Review dialog (Phase 3c, design.md). */
+  reviewDescription: "Check what this flow does and what you need to set up before you import it into n8n.",
+  effectsHeading: "What it does outside n8n",
+  sendsMessagesLabel: "Sends messages to",
+  writesDataLabel: "Writes data to",
+  callsLabel: "Calls",
+  noEffects: "This flow does not send messages, write data, or call other services.",
+  fillInHeading: "Fill in after import",
+  nothingToFillIn: "Nothing to fill in.",
+  reviewCheckbox: "I understand what this flow does and what I need to set up in n8n.",
+  cancel: "Cancel",
+  downloaded: "Downloaded. You can close this window.",
   download: "Download n8n JSON",
   downloadPending: "Preparing…",
   exportHelper: "In n8n, choose Import from File and select this file. Flow Motion does not run flows for you.",
@@ -132,4 +155,18 @@ export function downloadErrorText(code: string | null): string {
   if (code === "EXPORT_NOT_VALID") return FLOW_COPY.exportNotValid;
   if (code === "RATE_LIMITED") return FLOW_COPY.rateLimited;
   return FLOW_COPY.downloadFailed;
+}
+
+/**
+ * exact (design.md, Phase 3c): "<steps> steps · <services> services ·
+ * <branchPoints> branch points", singular forms for one, and the services or
+ * branch-points part omitted when its count is 0.
+ */
+export function sizeLine(size: FlowSizeInfo): string {
+  const parts = [size.steps === 1 ? "1 step" : `${size.steps} steps`];
+  if (size.services > 0) parts.push(size.services === 1 ? "1 service" : `${size.services} services`);
+  if (size.branchPoints > 0) {
+    parts.push(size.branchPoints === 1 ? "1 branch point" : `${size.branchPoints} branch points`);
+  }
+  return parts.join(" · ");
 }

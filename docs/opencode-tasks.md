@@ -151,6 +151,64 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 
 **Coordinator review (2026-12-01):** accepted. Only frontend files changed; the category filter landed in `src/features/automation/components/category-filter.tsx` instead of the listed analysis path (accepted, same feature). No HTML injection; 499 frontend tests pass. The one failing backend test is the in-progress backend round, not OC-10. Model: `opencode/deepseek-v4.1-flash-free`.
 
+### OC-11 · Phase 3c: "How this automation works" panel and "Review before export" · status: accepted
+**Goal:** Phase 3c frontend items 3 and 4 plus their tests from item 6 (`docs/contract.md` section 11 "Phase 3c", **Frontend**). The flow page explains the automation in plain words before the user exports it: header badges and size line, a "How this automation works" panel whose steps select nodes on the canvas, the node inspector starting with "What it does", and a "Review before export" dialog with a confirmation checkbox that unlocks the download.
+**Read first:** `AGENTS.md`; `docs/contract.md` section 6 "Phase 3c" (`FlowDetail.category`, `FlowDetail.size`, `FlowExplanation`) and section 11 "Phase 3c" Frontend items 3, 4, 6; `docs/design.md` flow page Phase 3c parts (header badges and size line, "How this automation works" panel, inspector first row, review dialog with its exact copy); `src/schemas/flow.ts` (import `FlowDetail`, `FlowExplanation`, `FlowSizeInfo` from there); `src/features/automation/copy.ts` and `src/features/automation/components/{category-badge,size-badge}.tsx` (reuse, do not change them); the files below.
+**Files you may change:**
+- `src/features/flows/fixtures.ts` (a ready `FlowDetail` with `size` and `explanation` for webhook → if → slack / postgres / respondToWebhook, and one ready flow whose effects lists are all empty)
+- `src/features/flows/copy.ts`, `src/features/flows/copy.test.ts`
+- `src/features/flows/components/flow-view.tsx`
+- `src/features/flows/components/flow-explanation-panel.tsx` (new)
+- `src/features/flows/components/node-inspector.tsx`
+- `src/features/flows/components/flow-canvas.tsx` (only to center the selected node)
+- `src/features/flows/components/export-panel.tsx`
+- `src/features/flows/components/export-review-dialog.tsx` (new)
+- `src/features/flows/components/flow-view.test.tsx`
+- `src/features/flows/components/export-review-dialog.test.tsx` (new)
+- `docs/opencode-tasks.md` (only the Report and status of OC-11)
+**Do not change:** `src/features/flows/components/flow-node-card-body.tsx`, `src/features/flows/node-type.ts` (the landing page reuses them), `src/features/flows/components/flow-list.tsx` (OC-12), anything in `src/schemas`, `src/lib`, `src/server`, `src/app/api`, `src/features/automation`, marketing files.
+**Do:**
+1. Header: category badge and size badge (size badge only when `size` is not null) plus the size line from `design.md` (singular and plural forms for steps, services, branch points).
+2. "How this automation works" panel (only when `explanation` is not null): `summary`, then the trigger, then the steps in `position` order, numbered. Each step and the trigger are buttons; click or Enter selects that node through the existing canvas selection store (the same path a node-card click uses: accent border, inspector opens) and centers the canvas on it.
+3. Node inspector: the first row is "What it does" with the explanation text for the selected node (match by `nodeKey`); everything else in the inspector stays as it is. No row when there is no explanation.
+4. Export: the export panel's download button becomes "Review before export", which opens the review dialog. The dialog shows the trigger, the numbered steps, the effects ("Sends messages to …", "Writes data to …", "Calls …" exactly as in `design.md`; the "no effects" sentence when all three lists are empty), the "What to fill in after import" list from `needs`, the existing verification notice, a checkbox "I understand what this flow does and what I need to set up in n8n.", and "Download n8n JSON". Download is disabled until the checkbox is ticked; the checkbox resets each time the dialog opens. Move the existing download call, its error copy and the `EXPORT_NOT_VALID` handling into the dialog unchanged (the error shows inline in the dialog). The export route and `downloadFlowExport` are not changed.
+5. Flows with `explanation: null` keep today's page, with no panel and a plain review dialog without the explanation parts but still with the checkbox.
+6. All API text renders as React text only (never `dangerouslySetInnerHTML`).
+**Acceptance checks:**
+- Tests: the panel lists steps in `position` order; clicking a step selects that node and opens the inspector with "What it does" first; header badges and the size line in singular and plural; the review dialog's Download is disabled until the checkbox is ticked; the checkbox resets when the dialog reopens; the "no effects" sentence shows when all three lists are empty; `EXPORT_NOT_VALID` shows inline in the dialog; an explanation string containing `<b>x</b>` renders literally.
+- Only the listed files changed.
+- `npm run typecheck`, `npm run lint`, `npx vitest run src/features`, `npm run build` pass. (Backend tests may be failing while the backend round is still running; report them but do not touch them.)
+**Report (OpenCode fills in):**
+- Changed: **Header** — under the page heading, `flow-badges` now renders the `CategoryBadge` for every state and, only when `size` is not null, the `SizeBadge` plus the muted `sizeLine(size)` ("7 steps · 3 services · 1 branch point"; singular "1 step" / "1 service" / "1 branch point"; services and branch-points parts omitted at 0), per `design.md` line 246. **"How this automation works" panel** (`flow-explanation-panel.tsx`, new) — card between header and canvas when `explanation` is not null: h2 "How this automation works", `summary`, label "Starts when" and a trigger row button (title + text), label "Steps" and one numbered row button per step in `position` order ("<position>. <title>" + muted text), "This flow has no steps after the trigger." when empty, footer "Built by Flow Motion from the flow itself, so it matches the file you export." Each row is a native `<button>` calling the existing `useFlowCanvasStore.selectNode(nodeKey)`, so click/Enter/Space take the same path as a node card; the selected row gets the accent left border (`data-selected`). **Canvas centering** (`flow-canvas.tsx`) — an `onInit` instance ref plus an effect on `selectedNodeKey` calls `setCenter(node center, { zoom: getZoom(), duration })` with 300 ms, or 0 ms when `prefers-reduced-motion: reduce`; `elementsSelectable`/`nodesDraggable` are unchanged. **Inspector** (`node-inspector.tsx`) — new required `explanation` prop; a "What it does" row is first (trigger or matching step `text` by `nodeKey`), omitted when the explanation is null or has no matching entry; all other rows unchanged. **Export** — `export-panel.tsx`'s primary button is now "Review before export" and opens `export-review-dialog.tsx` (new); the helper text, download mutation and error copy left the panel. The dialog has the title/description from `design.md`, and for a non-null explanation: "Starts when", "Steps", "What it does outside n8n" ("Sends messages to"/"Writes data to"/"Calls" sub-lists only when non-empty, else the single no-effects sentence), "Fill in after import" (key icon + name + detail for credentials, mono token + detail for placeholders, "Nothing to fill in." when empty), then the unchanged verification notice, the checkbox "I understand what this flow does and what I need to set up in n8n.", and the footer Cancel + "Download n8n JSON" (disabled until ticked, "Preparing…" while pending) above the moved helper text. Errors, including `EXPORT_NOT_VALID`, render inline (`data-notice="review-download-error"`); success keeps the dialog open with "Downloaded. You can close this window." The dialog body is mounted only while open, so the checkbox, errors and success line reset on every open without a setState-in-effect. With `explanation: null` the dialog shows only the notice, the checkbox and the footer. `downloadFlowExport` and the export route are untouched. **Fixtures** — `readySize`/`readyExplanation` for the webhook → if → slack/httpRequest → merge → postgres → reply flow (category `notifications`), `minimalSize`/`minimalExplanation` (quick, all three effect lists and `needs` empty) wired into `minimalFlow`. **Types** — `FlowExplanation`/`FlowSizeInfo` are imported from `@/schemas/flow` because `src/features/flows/schemas.ts` (not in this task's file list) does not re-export them; no schemas were changed. **Tests** — new `export-review-dialog.test.tsx` (sections, effects, needs, notice hidden when verified, checkbox gating and reset, no-effects sentence, `EXPORT_NOT_VALID` inline, `<b>` literal, null explanation) and new header/panel/inspector/dialog cases in `flow-view.test.tsx`; `copy.test.ts` now asserts every new exact string plus `sizeLine` singular/plural/zero parts. Updated existing `flow-view.test.tsx` cases: `nodeButton()` now scopes to the canvas region because the panel adds buttons with the same accessible names; the "not yet verified" test expects the "Review before export" button; the download and error tests open the dialog and tick the checkbox first, assert the dialog stays open on success, and read the `review-download-error` notice. No production behaviour changed to satisfy a test.
+- Files touched: `src/features/flows/copy.ts`, `src/features/flows/copy.test.ts`, `src/features/flows/fixtures.ts`, `src/features/flows/components/flow-view.tsx`, `src/features/flows/components/flow-explanation-panel.tsx` (new), `src/features/flows/components/node-inspector.tsx`, `src/features/flows/components/flow-canvas.tsx`, `src/features/flows/components/export-panel.tsx`, `src/features/flows/components/export-review-dialog.tsx` (new), `src/features/flows/components/flow-view.test.tsx`, `src/features/flows/components/export-review-dialog.test.tsx` (new), `docs/opencode-tasks.md` (this Report and status only). No other file changed.
+- Checks: `npm run typecheck` pass; `npm run lint` pass; `npx vitest run src/features` pass (35 files, 519 tests); `npm run build` pass (Next.js 16.4.6, 23/23 static and dynamic routes generated). Also ran the full `npx vitest run`: 101 files passed, 1 skipped; 2233 tests passed, 92 skipped.
+- Questions: none. Note for the coordinator: reusing `src/features/automation/components/{category-badge,size-badge}.tsx` required no changes, and the steps render in the order the API sends them (`position` order per the contract).
+
+**Coordinator review (2026-12-01):** accepted. Only listed files changed; no HTML injection; Download disabled until the checkbox is ticked and the dialog body remounts on open so the checkbox resets. Model: `opencode/deepseek-v4.1-flash-free`.
+
+### OC-12 · Phase 3c: category and size badges on the Flows page and dashboard rows · status: assigned
+**Goal:** Phase 3c frontend item 5 and its tests from item 6. Each flow row on `/flows` and in the dashboard "Recent flows" box shows the category badge and, for ready flows, the size badge.
+**Read first:** `AGENTS.md`; `docs/contract.md` section 6 "Phase 3c" (`FlowSummary.category`, `FlowSummary.size`); `docs/design.md` Flows page and Recent flows rows (Phase 3c row badges); `src/features/automation/components/{category-badge,size-badge}.tsx` (reuse, do not change).
+**Files you may change:**
+- `src/features/flows/components/flow-list.tsx`
+- `src/features/flows/fixtures.ts` (only to give `FlowSummary` rows a category and size)
+- `src/features/flows/components/flows-view.test.tsx`
+- `src/features/flows/components/recent-flows.test.tsx`
+- `docs/opencode-tasks.md` (only the Report and status of OC-12)
+**Do:**
+1. In each row show `CategoryBadge` and, only when `size` is not null, `SizeBadge`, placed as `design.md` says. Keep the rest of the row as it is.
+2. Fixtures: at least one ready row with a size, one generating row (size null) and one failed row.
+3. All API text stays React text.
+**Acceptance checks:**
+- Tests: rows on `/flows` and on the dashboard show both badges for a ready flow and no size badge for a generating or failed flow.
+- Only the listed files changed.
+- `npm run typecheck`, `npm run lint`, `npx vitest run src/features`, `npm run build` pass.
+**Report (OpenCode fills in):**
+- Changed:
+- Files touched:
+- Checks:
+- Questions:
+
 <!--
 Template (the coordinator copies this for each task):
 

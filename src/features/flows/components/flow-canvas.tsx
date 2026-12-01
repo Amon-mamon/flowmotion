@@ -2,11 +2,25 @@
 
 import "@xyflow/react/dist/style.css";
 
-import { Background, BackgroundVariant, Controls, ReactFlow, type NodeTypes } from "@xyflow/react";
-import { useMemo } from "react";
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  ReactFlow,
+  type NodeTypes,
+  type ReactFlowInstance,
+} from "@xyflow/react";
+import { useEffect, useMemo, useRef } from "react";
 
 import { FlowNodeCard } from "@/features/flows/components/flow-node-card";
-import { toCanvasEdges, toCanvasNodes } from "@/features/flows/graph";
+import {
+  NODE_HEIGHT,
+  NODE_WIDTH,
+  toCanvasEdges,
+  toCanvasNodes,
+  type FlowCanvasEdge,
+  type FlowCanvasNode,
+} from "@/features/flows/graph";
 import type { FlowDetail } from "@/features/flows/schemas";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
 
@@ -14,14 +28,34 @@ const nodeTypes: NodeTypes = { flowNode: FlowNodeCard };
 
 const FIT_VIEW = { padding: 0.2, maxZoom: 1 } as const;
 
+/** 300 ms per design.md; instant when the user asked for reduced motion. */
+function centerDuration(): number {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 300;
+}
+
 /**
  * Read-only React Flow canvas (design.md "Canvas"): pan, zoom, and select
- * only. Colours come from the `--xy-*` variables set in globals.css.
+ * only. Colours come from the `--xy-*` variables set in globals.css. When the
+ * selected node changes (a node card or a "How this automation works" row),
+ * the canvas centers on it at the current zoom.
  */
 export function FlowCanvas({ flow }: { flow: Pick<FlowDetail, "nodes" | "edges"> }) {
   const nodes = useMemo(() => toCanvasNodes(flow), [flow]);
   const edges = useMemo(() => toCanvasEdges(flow), [flow]);
   const selectNode = useFlowCanvasStore((state) => state.selectNode);
+  const selectedNodeKey = useFlowCanvasStore((state) => state.selectedNodeKey);
+  const instance = useRef<ReactFlowInstance<FlowCanvasNode, FlowCanvasEdge> | null>(null);
+
+  useEffect(() => {
+    const canvas = instance.current;
+    if (canvas === null || selectedNodeKey === null) return;
+    const node = nodes.find((entry) => entry.id === selectedNodeKey);
+    if (node === undefined) return;
+    canvas.setCenter(node.position.x + NODE_WIDTH / 2, node.position.y + NODE_HEIGHT / 2, {
+      zoom: canvas.getZoom(),
+      duration: centerDuration(),
+    });
+  }, [selectedNodeKey, nodes]);
 
   return (
     <section
@@ -34,6 +68,9 @@ export function FlowCanvas({ flow }: { flow: Pick<FlowDetail, "nodes" | "edges">
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        onInit={(canvas) => {
+          instance.current = canvas;
+        }}
         // React Flow only enables pointer events on node wrappers when a node handler exists.
         onNodeClick={(_event, node) => selectNode(node.id)}
         defaultMarkerColor="var(--primary)"

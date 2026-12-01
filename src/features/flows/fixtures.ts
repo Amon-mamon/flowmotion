@@ -10,6 +10,7 @@ import {
   type JobErrorCode,
   type SetupChecklist,
 } from "@/features/flows/schemas";
+import type { FlowExplanation, FlowSizeInfo } from "@/schemas/flow";
 import { validProject } from "@/features/projects/fixtures";
 
 /**
@@ -220,6 +221,69 @@ function flow(n: number, overrides: Partial<FlowDetail> & Pick<FlowDetail, "stat
 
 export const generatingFlow = flow(1, { status: "generating", description: null });
 
+/** Phase 3c: computed size for the 7-node webhook → if → slack / httpRequest → merge → postgres → reply flow. */
+export const readySize: FlowSizeInfo = { level: "advanced", steps: 7, services: 3, branchPoints: 1 };
+
+/** Phase 3c: plain-language explanation built from the same flow (contract section 11 item 6). */
+export const readyExplanation: FlowExplanation = {
+  summary:
+    "The order webhook starts this flow. It has 6 steps. It sends messages, writes data and calls an API.",
+  trigger: {
+    nodeKey: "order_webhook",
+    title: "Order webhook",
+    text: "Starts when the app posts a new order to /orders.",
+  },
+  steps: [
+    { position: 1, nodeKey: "is_paid", title: "Is paid order", text: "Checks whether the order was paid." },
+    {
+      position: 2,
+      nodeKey: "notify_team",
+      title: "Notify team",
+      text: "Posts a short message to the team Slack channel.",
+    },
+    {
+      position: 3,
+      nodeKey: "fetch_order",
+      title: "Fetch order details",
+      text: "Reads the full order from your API.",
+    },
+    { position: 4, nodeKey: "join", title: "Join branches", text: "Merges the two branches back into one." },
+    {
+      position: 5,
+      nodeKey: "log_order",
+      title: "Log order",
+      text: "Writes the order into the order_events table.",
+    },
+    { position: 6, nodeKey: "reply", title: "Reply to caller", text: "Answers the original request with ok." },
+  ],
+  effects: {
+    sendsMessages: ["the team Slack channel"],
+    writesData: ["the order_events table"],
+    callsExternal: ["your API"],
+  },
+  needs: [
+    { kind: "credential", label: "Postgres", detail: "Connect your Postgres account in n8n on: Log order." },
+    { kind: "credential", label: "Slack", detail: "Connect your Slack account in n8n on: Notify team." },
+    { kind: "placeholder", label: "YOUR_API_URL", detail: "The base URL of your API. Used by Fetch order details." },
+    {
+      kind: "placeholder",
+      label: "YOUR_SLACK_CHANNEL",
+      detail: "The channel to post to. Used by Notify team.",
+    },
+  ],
+};
+
+export const minimalSize: FlowSizeInfo = { level: "quick", steps: 1, services: 0, branchPoints: 0 };
+
+/** A ready flow whose three effect lists are all empty. */
+export const minimalExplanation: FlowExplanation = {
+  summary: "It starts when you run the flow by hand in n8n. It has no further steps.",
+  trigger: { nodeKey: "start", title: "Start", text: "Starts when you run the flow by hand in n8n." },
+  steps: [],
+  effects: { sendsMessages: [], writesData: [], callsExternal: [] },
+  needs: [],
+};
+
 const ready = {
   status: "ready",
   n8nVersion: "1.74.3",
@@ -227,6 +291,9 @@ const ready = {
   nodes: readyNodes,
   edges: readyEdges,
   checklist: readyChecklist,
+  category: "notifications",
+  size: readySize,
+  explanation: readyExplanation,
 } as const satisfies Partial<FlowDetail>;
 
 /** `importVerified` false: the export panel shows the "not yet verified" notice. */
@@ -240,6 +307,8 @@ export const minimalFlow = flow(4, {
   importVerified: true,
   name: "Manual customer export",
   description: null,
+  size: minimalSize,
+  explanation: minimalExplanation,
   nodes: [
     {
       key: "start",
