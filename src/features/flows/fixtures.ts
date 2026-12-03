@@ -11,6 +11,12 @@ import {
   type SetupChecklist,
 } from "@/features/flows/schemas";
 import type { FlowExplanation, FlowSizeInfo } from "@/schemas/flow";
+import type {
+  ServiceReadiness,
+  SetupGuide,
+  SetupGuideSection,
+  SetupGuideStep,
+} from "@/schemas/services";
 import { validProject } from "@/features/projects/fixtures";
 
 /**
@@ -191,6 +197,38 @@ export const emptyChecklist: SetupChecklist = {
   credentials: [],
   placeholders: [],
   warnings: [ALL_WARNINGS[0]],
+};
+
+/**
+ * Phase 3d readiness the analysis page computes for the same services
+ * (docs/design.md "Services and readiness").
+ */
+export const readyReadiness: ServiceReadiness = {
+  level: "needs_setup",
+  usesExisting: ["Postgres"],
+  extraSetup: [],
+  newServices: ["Slack"],
+};
+
+export const minimalReadiness: ServiceReadiness = {
+  level: "ready",
+  usesExisting: [],
+  extraSetup: [],
+  newServices: [],
+};
+
+export const webhookReadiness: ServiceReadiness = {
+  level: "ready",
+  usesExisting: ["Postgres"],
+  extraSetup: [],
+  newServices: [],
+};
+
+export const scheduleReadiness: ServiceReadiness = {
+  level: "ready",
+  usesExisting: [],
+  extraSetup: [],
+  newServices: [],
 };
 
 function flow(n: number, overrides: Partial<FlowDetail> & Pick<FlowDetail, "status">): FlowDetail {
@@ -382,9 +420,9 @@ const ready = {
 } as const satisfies Partial<FlowDetail>;
 
 /** `importVerified` false: the export panel shows the "not yet verified" notice. */
-export const readyFlow = flow(2, { ...ready, importVerified: false });
+export const readyFlow = flow(2, { ...ready, importVerified: false, readiness: readyReadiness });
 /** `importVerified` true: no notice. */
-export const verifiedFlow = flow(3, { ...ready, importVerified: true });
+export const verifiedFlow = flow(3, { ...ready, importVerified: true, readiness: readyReadiness });
 
 /** A single manual trigger: no credentials, no placeholders, no parameters. */
 export const minimalFlow = flow(4, {
@@ -394,6 +432,7 @@ export const minimalFlow = flow(4, {
   description: null,
   size: minimalSize,
   explanation: minimalExplanation,
+  readiness: minimalReadiness,
   nodes: [
     {
       key: "start",
@@ -444,11 +483,95 @@ export const webhookFlow = flow(5, {
   category: "integrations",
   size: { level: "quick", steps: 3, services: 1, branchPoints: 0 },
   explanation: webhookExplanation,
+  readiness: webhookReadiness,
   nodes: webhookNodes,
   edges: [edge("order_webhook", 0, "read_orders", 0), edge("read_orders", 0, "reply_200", 0)],
   checklist: emptyChecklist,
   importVerified: true,
 });
+
+/** Phase 3d: one setup step; ids follow the builder's "<section id>:<n>" rule. */
+const guideStep = (id: string, text: string, copy: string | null = null): SetupGuideStep => ({
+  id,
+  text,
+  copy,
+});
+
+function guideSection(
+  section: Omit<SetupGuideSection, "usedBy" | "evidence"> &
+    Partial<Pick<SetupGuideSection, "usedBy" | "evidence">>,
+): SetupGuideSection {
+  return { ...section, usedBy: section.usedBy ?? [], evidence: section.evidence ?? [] };
+}
+
+/** exact (contract G5): stepCount = the total number of steps. */
+function guide(sections: SetupGuideSection[]): SetupGuide {
+  return {
+    version: "1",
+    stepCount: sections.reduce((sum, section) => sum + section.steps.length, 0),
+    sections,
+  };
+}
+
+/** The `import` section, shared by every guide (contract G5 item 1). */
+const importSection: SetupGuideSection = guideSection({
+  id: "import",
+  kind: "import",
+  title: "Import the file into n8n",
+  service: null,
+  n8nCredentialType: null,
+  status: null,
+  provider: null,
+  intro: "Start here. The file holds the whole flow; nothing is connected yet.",
+  steps: [
+    guideStep("import:1", "Download the file with Review before export on the Overview tab."),
+    guideStep(
+      "import:2",
+      "In n8n, create a new workflow, open the … menu at the top right, choose Import from File, and select the file.",
+    ),
+  ],
+  links: [{ label: "n8n: import workflows", url: "https://docs.n8n.io/workflows/export-import/" }],
+});
+
+/** Phase 3d: a schedule flow with no credentials; ready, so only import, schedule and activate. */
+export const scheduleSetupGuide: SetupGuide = guide([
+  importSection,
+  guideSection({
+    id: "schedule",
+    kind: "schedule",
+    title: "Check the schedule",
+    service: null,
+    n8nCredentialType: null,
+    status: null,
+    provider: null,
+    intro: "This flow starts on its own at set times.",
+    steps: [
+      guideStep(
+        "schedule:1",
+        "It runs every night at 2:00. In n8n, open the workflow settings and check that the time zone is yours.",
+      ),
+    ],
+    links: [],
+  }),
+  guideSection({
+    id: "activate",
+    kind: "activate",
+    title: "Test it and turn it on",
+    service: null,
+    n8nCredentialType: null,
+    status: null,
+    provider: null,
+    intro: "Run it once with test data before it runs on its own.",
+    steps: [
+      guideStep("activate:1", "Click Execute workflow to run it once now. Check that every node shows a green check."),
+      guideStep(
+        "activate:2",
+        "Turn the workflow on with Publish at the top of the editor (older n8n versions use an Active switch). It then runs on its own until you turn it off.",
+      ),
+    ],
+    links: [],
+  }),
+]);
 
 export const scheduleFlow = flow(6, {
   status: "ready",
@@ -459,6 +582,8 @@ export const scheduleFlow = flow(6, {
   category: "monitoring",
   size: { level: "quick", steps: 1, services: 0, branchPoints: 0 },
   explanation: scheduleExplanation,
+  readiness: scheduleReadiness,
+  setupGuide: scheduleSetupGuide,
   nodes: [
     {
       key: "nightly",
@@ -479,6 +604,380 @@ export const scheduleFlow = flow(6, {
   edges: [],
   checklist: emptyChecklist,
   importVerified: true,
+});
+
+/**
+ * Phase 3d: a ready webhook flow that needs Email (SMTP) via Resend (existing),
+ * Slack (new service), Google Sheets (extra steps) and its own API, with three
+ * placeholders, the webhook section and the activate section.
+ */
+export const guideNodes: FlowNodeView[] = [
+  {
+    key: "order_webhook",
+    label: "Order webhook",
+    nodeType: `${base}webhook`,
+    tier: 1,
+    isTrigger: true,
+    params: { path: "orders", method: "POST", respond: "respondNode" },
+    credential: null,
+    sourceFiles: ["src/app/api/orders/route.ts"],
+    notes: null,
+    position: at(0, 0),
+    inputs: 0,
+    outputs: 1,
+    outputLabels: [""],
+  },
+  {
+    key: "send_receipt",
+    label: "Send receipt",
+    nodeType: `${base}emailSend`,
+    tier: 2,
+    isTrigger: false,
+    params: { fromEmail: "YOUR_SENDER_EMAIL", toEmail: "{{ $json.email }}", subject: "Your receipt" },
+    credential: "SMTP",
+    sourceFiles: ["src/server/email.ts"],
+    notes: null,
+    position: at(1, 0),
+    inputs: 1,
+    outputs: 1,
+    outputLabels: [""],
+  },
+  {
+    key: "notify_team",
+    label: "Notify team",
+    nodeType: `${base}slack`,
+    tier: 2,
+    isTrigger: false,
+    params: { channel: "YOUR_SLACK_CHANNEL", text: "New paid order {{ $json.id }}" },
+    credential: "Slack",
+    sourceFiles: [],
+    notes: null,
+    position: at(2, 0),
+    inputs: 1,
+    outputs: 1,
+    outputLabels: [""],
+  },
+  {
+    key: "log_order",
+    label: "Log order",
+    nodeType: `${base}googleSheets`,
+    tier: 2,
+    isTrigger: false,
+    params: { operation: "append", spreadsheetId: "YOUR_SPREADSHEET_ID" },
+    credential: "Google",
+    sourceFiles: [],
+    notes: null,
+    position: at(3, 0),
+    inputs: 1,
+    outputs: 1,
+    outputLabels: [""],
+  },
+  {
+    key: "fetch_order",
+    label: "Fetch order details",
+    nodeType: `${base}httpRequest`,
+    tier: 2,
+    isTrigger: false,
+    params: { method: "GET", baseUrl: "YOUR_API_URL", path: "/orders/{{ $json.id }}", query: [] },
+    credential: null,
+    sourceFiles: [],
+    notes: null,
+    position: at(4, 0),
+    inputs: 1,
+    outputs: 1,
+    outputLabels: [""],
+  },
+  {
+    key: "reply",
+    label: "Reply to caller",
+    nodeType: `${base}respondToWebhook`,
+    tier: 1,
+    isTrigger: false,
+    params: { statusCode: 200, body: [{ name: "ok", value: true }] },
+    credential: null,
+    sourceFiles: [],
+    notes: null,
+    position: at(5, 0),
+    inputs: 1,
+    outputs: 1,
+    outputLabels: [""],
+  },
+];
+
+export const guideExplanation: FlowExplanation = {
+  summary:
+    "The order webhook starts this flow. It has 5 steps. It sends messages, writes data, calls an API and answers the webhook caller. Anyone who has its webhook URL can start it.",
+  trigger: {
+    nodeKey: "order_webhook",
+    title: "Order webhook",
+    text: "Starts when the app posts a new order to /orders.",
+  },
+  steps: [
+    { position: 1, nodeKey: "send_receipt", title: "Send receipt", text: "Emails the customer their receipt." },
+    { position: 2, nodeKey: "notify_team", title: "Notify team", text: "Posts a short message to the team Slack channel." },
+    { position: 3, nodeKey: "log_order", title: "Log order", text: "Appends the order to a Google Sheet." },
+    { position: 4, nodeKey: "fetch_order", title: "Fetch order details", text: "Reads the full order from your API." },
+    { position: 5, nodeKey: "reply", title: "Reply to caller", text: "Answers the caller with status 200 and the fields ok." },
+  ],
+  effects: {
+    readsData: [],
+    sendsMessages: ["the customer receipt email", "the team Slack channel"],
+    writesData: ["a Google Sheet"],
+    callsExternal: ["your API"],
+    repliesToCaller: ["Status 200 with the fields ok"],
+    publicTrigger: true,
+  },
+  needs: [
+    { kind: "credential", label: "SMTP", detail: "Connect your Email (SMTP) account in n8n on: Send receipt." },
+    { kind: "credential", label: "Slack", detail: "Connect your Slack account in n8n on: Notify team." },
+    { kind: "credential", label: "Google", detail: "Connect your Google account in n8n on: Log order." },
+    {
+      kind: "placeholder",
+      label: "YOUR_API_URL",
+      detail: "The base URL of your API. Used by Fetch order details.",
+    },
+    {
+      kind: "placeholder",
+      label: "YOUR_SLACK_CHANNEL",
+      detail: "The channel to post to. Used by Notify team.",
+    },
+    {
+      kind: "placeholder",
+      label: "YOUR_SPREADSHEET_ID",
+      detail: "The id of your Google spreadsheet. Used by Log order.",
+    },
+  ],
+};
+
+export const guideReadiness: ServiceReadiness = {
+  level: "needs_setup",
+  usesExisting: ["SMTP"],
+  extraSetup: ["Google"],
+  newServices: ["Slack"],
+};
+
+export const readySetupGuide: SetupGuide = guide([
+  importSection,
+  guideSection({
+    id: "credential:smtp",
+    kind: "credential",
+    title: "Connect Email (SMTP)",
+    service: "SMTP",
+    n8nCredentialType: "smtp",
+    status: "existing",
+    provider: "resend",
+    intro: "Your app already uses Email (SMTP) via Resend. Reuse its existing settings; no new account needed.",
+    usedBy: ["Send receipt"],
+    evidence: ["resend", "RESEND_API_KEY"],
+    steps: [
+      guideStep(
+        "credential:smtp:1",
+        "In Resend, open API Keys and create a key with Sending access for n8n. A separate key is easier to revoke later.",
+      ),
+      guideStep(
+        "credential:smtp:2",
+        "In n8n, open the Send receipt node, click Credential to connect with, and choose Create new credential. If n8n asks for a type, pick SMTP.",
+      ),
+      guideStep("credential:smtp:3", "Set Host to smtp.resend.com.", "smtp.resend.com"),
+      guideStep("credential:smtp:4", "Set Port to 465 and turn SSL/TLS on.", "465"),
+    ],
+    links: [
+      {
+        label: "n8n: SMTP credentials",
+        url: "https://docs.n8n.io/integrations/builtin/credentials/sendemail/",
+      },
+      { label: "Resend: send with SMTP", url: "https://resend.com/docs/send-with-smtp" },
+    ],
+  }),
+  guideSection({
+    id: "credential:slackApi",
+    kind: "credential",
+    title: "Connect Slack",
+    service: "Slack",
+    n8nCredentialType: "slackApi",
+    status: "new_service",
+    provider: null,
+    intro:
+      "This flow needs Slack, which Flow Motion did not find in your app. Set it up once; n8n then uses it every time the flow runs.",
+    usedBy: ["Notify team"],
+    evidence: [],
+    steps: [
+      guideStep(
+        "credential:slackApi:1",
+        "Open your Slack apps page, click Create New App, choose From scratch, name it (for example n8n), and pick your workspace.",
+      ),
+      guideStep("credential:slackApi:2", "Open OAuth & Permissions. Under Bot Token Scopes, add chat:write.", "chat:write"),
+      guideStep(
+        "credential:slackApi:3",
+        "Click Install to Workspace and allow. Copy the Bot User OAuth Token (it starts with xoxb).",
+      ),
+    ],
+    links: [
+      { label: "n8n: Slack credentials", url: "https://docs.n8n.io/integrations/builtin/credentials/slack/" },
+      { label: "Slack: your apps", url: "https://api.slack.com/apps" },
+    ],
+  }),
+  guideSection({
+    id: "credential:googleSheetsOAuth2Api",
+    kind: "credential",
+    title: "Connect Google Sheets",
+    service: "Google",
+    n8nCredentialType: "googleSheetsOAuth2Api",
+    status: "extra_setup",
+    provider: null,
+    intro:
+      "Your app already uses Google. n8n still needs its own Google sign-in, which takes a few extra steps. You can use your app's Google Cloud project.",
+    usedBy: ["Log order"],
+    evidence: ["googleapis"],
+    steps: [
+      guideStep(
+        "credential:googleSheetsOAuth2Api:1",
+        "Open the Google Cloud API Library and pick a project (your app's project, or a new one for n8n).",
+      ),
+      guideStep(
+        "credential:googleSheetsOAuth2Api:2",
+        "Search for Google Sheets API and click Enable. Do the same for Google Drive API, which n8n uses to find your spreadsheets.",
+        "Google Sheets API",
+      ),
+      guideStep(
+        "credential:googleSheetsOAuth2Api:3",
+        "Copy the Client ID and Client Secret from Google into the n8n credential.",
+      ),
+    ],
+    links: [
+      {
+        label: "n8n: Google OAuth2",
+        url: "https://docs.n8n.io/integrations/builtin/credentials/google/oauth-single-service/",
+      },
+      { label: "Google Cloud API Library", url: "https://console.cloud.google.com/apis/library" },
+    ],
+  }),
+  guideSection({
+    id: "own_api",
+    kind: "own_api",
+    title: "Connect your app's API",
+    service: null,
+    n8nCredentialType: null,
+    status: null,
+    provider: null,
+    intro: "This flow calls your own app. Nothing new to sign up for, but n8n must be able to reach it.",
+    steps: [
+      guideStep("own_api:1", "Check that your app accepts these requests: your API."),
+      guideStep(
+        "own_api:2",
+        "If your API needs a key, open the HTTP Request node in n8n, set Authentication to Generic Credential Type, choose Header Auth, and create a credential with your API's header name and key.",
+      ),
+    ],
+    links: [],
+  }),
+  guideSection({
+    id: "placeholders",
+    kind: "placeholders",
+    title: "Replace the YOUR_ values",
+    service: null,
+    n8nCredentialType: null,
+    status: null,
+    provider: null,
+    intro:
+      "Each YOUR_ value marks something only you know, such as an address or a channel. Open each node that uses it in n8n and replace the value.",
+    steps: [
+      guideStep(
+        "placeholder:YOUR_API_URL",
+        "The base address of your API. Use the address where your app runs, for example the domain your users open, with no slash at the end. Used by Fetch order details.",
+        "YOUR_API_URL",
+      ),
+      guideStep(
+        "placeholder:YOUR_SLACK_CHANNEL",
+        "The Slack channel to post in. The channel name (for example #alerts) or its channel id. Invite the Slack app to that channel. Used by Notify team.",
+        "YOUR_SLACK_CHANNEL",
+      ),
+      guideStep(
+        "placeholder:YOUR_SPREADSHEET_ID",
+        "The id of your Google spreadsheet. Open the spreadsheet: the id is the long code in its address between /d/ and /edit. Used by Log order.",
+        "YOUR_SPREADSHEET_ID",
+      ),
+    ],
+    links: [],
+  }),
+  guideSection({
+    id: "webhook",
+    kind: "webhook",
+    title: "Connect the webhook",
+    service: null,
+    n8nCredentialType: null,
+    status: null,
+    provider: null,
+    intro: "Your app or another service starts this flow by calling its webhook URL.",
+    steps: [
+      guideStep("webhook:1", "Open the Order webhook node in n8n and copy its Production URL."),
+      guideStep(
+        "webhook:2",
+        "Paste it where your app or the other service sends this event, for example a webhook setting in that service's dashboard or a setting in your app. Use the Test URL only while testing.",
+      ),
+      guideStep(
+        "webhook:3",
+        "Unless the flow is meant to be public, set Authentication in the Webhook node to Header Auth and send the same header from your app.",
+      ),
+    ],
+    links: [],
+  }),
+  guideSection({
+    id: "activate",
+    kind: "activate",
+    title: "Test it and turn it on",
+    service: null,
+    n8nCredentialType: null,
+    status: null,
+    provider: null,
+    intro: "Run it once with test data before it runs on its own.",
+    steps: [
+      guideStep(
+        "activate:1",
+        "Click Execute workflow, then send one test request to the Test URL. Check that every node shows a green check. Point it at a test channel, address, or table first.",
+      ),
+      guideStep(
+        "activate:2",
+        "Turn the workflow on with Publish at the top of the editor (older n8n versions use an Active switch). It then runs on its own until you turn it off.",
+      ),
+    ],
+    links: [],
+  }),
+]);
+
+/** Phase 3d: the ready webhook flow the full setup guide belongs to. */
+export const guideFlow = flow(7, {
+  status: "ready",
+  n8nVersion: "1.74.3",
+  catalogVersion: "1.74.3",
+  name: "Send receipts and log orders",
+  description: "Emails a receipt, tells the team, logs the order and replies to the caller.",
+  importVerified: true,
+  category: "customer_emails",
+  size: { level: "standard", steps: 6, services: 3, branchPoints: 0 },
+  explanation: guideExplanation,
+  readiness: guideReadiness,
+  setupGuide: readySetupGuide,
+  nodes: guideNodes,
+  edges: [
+    edge("order_webhook", 0, "send_receipt", 0),
+    edge("send_receipt", 0, "notify_team", 0),
+    edge("notify_team", 0, "log_order", 0),
+    edge("log_order", 0, "fetch_order", 0),
+    edge("fetch_order", 0, "reply", 0),
+  ],
+  checklist: {
+    credentials: [
+      { name: "SMTP", usedBy: ["Send receipt"] },
+      { name: "Slack", usedBy: ["Notify team"] },
+      { name: "Google", usedBy: ["Log order"] },
+    ],
+    placeholders: [
+      { name: "YOUR_API_URL", usedBy: ["Fetch order details"] },
+      { name: "YOUR_SLACK_CHANNEL", usedBy: ["Notify team"] },
+      { name: "YOUR_SPREADSHEET_ID", usedBy: ["Log order"] },
+    ],
+    warnings: [...ALL_WARNINGS],
+  },
 });
 
 /** One `failed` flow per job error code. */

@@ -3,22 +3,27 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftIcon, CheckIcon, XCircleIcon } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { notFound, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 import { ErrorState } from "@/components/shared/error-state";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/features/api/client";
 import { CategoryBadge } from "@/features/automation/components/category-badge";
+import { ReadinessBadge } from "@/features/automation/components/readiness-badge";
 import { SizeBadge } from "@/features/automation/components/size-badge";
+import { readinessLine } from "@/features/automation/services";
 import { ExportPanel } from "@/features/flows/components/export-panel";
 import { FlowCanvas } from "@/features/flows/components/flow-canvas";
 import { FlowExplanationPanel } from "@/features/flows/components/flow-explanation-panel";
+import { FlowTabs, SetupTabProvider, type FlowTab } from "@/features/flows/components/flow-tabs";
 import { NodeInspector } from "@/features/flows/components/node-inspector";
+import { SetupGuide } from "@/features/flows/components/setup-guide";
 import { FLOW_COPY, compatibleText, flowFailedMessage, sizeLine } from "@/features/flows/copy";
 import { useFlow } from "@/features/flows/queries";
 import type { FlowDetail } from "@/features/flows/schemas";
+import { useSetupProgress } from "@/features/flows/setup-progress";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
 
 type Props = { flowId: string; pollIntervalMs?: number };
@@ -95,7 +100,13 @@ function FlowHeader({ flow }: { flow: FlowDetail }) {
             </p>
           </>
         ) : null}
+        {flow.readiness !== null ? <ReadinessBadge level={flow.readiness.level} /> : null}
       </div>
+      {flow.readiness !== null ? (
+        <p className="text-sm text-muted-foreground" data-testid="flow-readiness">
+          {readinessLine(flow.readiness)}
+        </p>
+      ) : null}
       {flow.description !== null ? (
         <p className="max-w-3xl text-sm text-muted-foreground" data-testid="flow-description">
           {flow.description}
@@ -161,14 +172,54 @@ function ReadyState({ flow }: { flow: FlowDetail }) {
   const selectedNodeKey = useFlowCanvasStore((state) => state.selectedNodeKey);
   const clearSelection = useFlowCanvasStore((state) => state.clearSelection);
   const selectedNode = flow.nodes.find((node) => node.key === selectedNodeKey) ?? null;
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const [tab, setTab] = useState<FlowTab>(() => (searchParams.get("tab") === "setup" ? "setup" : "overview"));
+  const progress = useSetupProgress(flow.id, flow.setupGuide);
+
+  // Selecting "Setup guide" sets ?tab=setup with router.replace and no scroll.
+  const selectTab = (next: FlowTab) => {
+    setTab(next);
+    router.replace(next === "setup" ? `${pathname}?tab=setup` : pathname, { scroll: false });
+  };
 
   return (
     <>
-      {flow.explanation !== null ? <FlowExplanationPanel explanation={flow.explanation} /> : null}
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]" data-flow-state="ready">
-        <FlowCanvas flow={flow} />
-        <ExportPanel flow={flow} />
-      </div>
+      <FlowTabs
+        value={tab}
+        onChange={selectTab}
+        setup={flow.setupGuide === null ? null : { done: progress.doneCount, total: progress.total }}
+      />
+      {tab === "setup" ? (
+        <div role="tabpanel" id="flow-panel-setup" aria-labelledby="flow-tab-setup" className="max-w-3xl">
+          {flow.setupGuide !== null ? (
+            <SetupGuide guide={flow.setupGuide} progress={progress} readiness={flow.readiness} />
+          ) : (
+            <p
+              className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground"
+              data-notice="setup-guide-unavailable"
+            >
+              {FLOW_COPY.setupUnavailable}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div
+          role="tabpanel"
+          id="flow-panel-overview"
+          aria-labelledby="flow-tab-overview"
+          className="flex flex-col gap-6"
+        >
+          <SetupTabProvider onOpenSetup={() => selectTab("setup")}>
+            {flow.explanation !== null ? <FlowExplanationPanel explanation={flow.explanation} /> : null}
+            <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]" data-flow-state="ready">
+              <FlowCanvas flow={flow} />
+              <ExportPanel flow={flow} />
+            </div>
+          </SetupTabProvider>
+        </div>
+      )}
       <NodeInspector
         node={selectedNode}
         explanation={flow.explanation}

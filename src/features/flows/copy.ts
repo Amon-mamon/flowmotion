@@ -86,6 +86,32 @@ export const FLOW_COPY = {
   /** exact (design.md "Card action area", DAILY_CAP_REACHED for generation) */
   dailyCapGenerations: "Daily limit reached (30 flows per day). It resets at 00:00 UTC.",
 
+  // Tabs and Setup guide (Phase 3d, design.md "Flow page")
+  overviewTab: "Overview",
+  setupGuideTab: "Setup guide",
+  tabsLabel: "Flow sections",
+  setupHeading: "Set up this flow in n8n",
+  setupBody:
+    "Follow these steps after you download the file. Flow Motion wrote them for the services this flow uses; it does not do them for you.",
+  setupSavedLocally: "Your progress is saved in this browser only.",
+  setupReset: "Reset progress",
+  setupShowSteps: "Show steps",
+  setupHideSteps: "Hide steps",
+  setupFoundInCode: "Found in your code:",
+  setupOfficialGuides: "Official guides",
+  setupStatusExisting: "Already in your app",
+  setupStatusExtraSetup: "Extra steps",
+  setupStatusNewService: "New service",
+  setupUnavailable:
+    "The setup guide is not available for this flow. The export panel on the Overview tab still lists what to connect.",
+  setupOpenFull: "Open the full setup guide",
+  /** Setup guide copy button (design.md, D-97). */
+  copy: "Copy",
+  copied: "Copied",
+  copyFailed: "Copy failed",
+  /** Screen-reader text after an external link (design.md; leading space). */
+  opensInNewTab: " (opens in a new tab)",
+
   // Stale-analysis dialog (design.md "Card action area", PROJECT_STALE_ANALYSIS)
   staleTitle: "This analysis is out of date",
   /** Followed by " <first 7 of commitSha>." or "." when the sha is null. */
@@ -176,4 +202,34 @@ export function sizeLine(size: FlowSizeInfo): string {
     parts.push(size.branchPoints === 1 ? "1 branch point" : `${size.branchPoints} branch points`);
   }
   return parts.join(" · ");
+}
+
+/** exact (design.md, Phase 3d): the Setup guide tab's aria-label. */
+export function setupTabAriaLabel(done: number, total: number): string {
+  return `Setup guide, ${done} of ${total} steps done`;
+}
+
+/** exact (design.md, Phase 3d): "<done> of <total> steps done". */
+export function setupProgressText(done: number, total: number): string {
+  return `${done} of ${total} steps done`;
+}
+
+/** exact (design.md, Phase 3d): "All <total> steps done." when every step is ticked. */
+export function setupAllDoneText(total: number): string {
+  return `All ${total} steps done.`;
+}
+
+/** exact (design.md, Phase 3d): "<done> of <n>" in a section header. */
+export function setupSectionDoneText(done: number, total: number): string {
+  return `${done} of ${total}`;
+}
+
+/** exact (design.md, Phase 3d): "Used by <labels joined ", ">"; null when empty. */
+export function setupUsedByText(labels: readonly string[]): string | null {
+  return labels.length === 0 ? null : `Used by ${labels.join(", ")}`;
+}
+
+/** exact (design.md, Phase 3d): the copy button's accessible name "Copy <value>". */
+export function setupCopyAriaLabel(value: string): string {
+  return `Copy ${value}`;
 }

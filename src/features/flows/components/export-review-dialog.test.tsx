@@ -3,12 +3,13 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ExportReviewDialog } from "@/features/flows/components/export-review-dialog";
+import { SetupTabProvider } from "@/features/flows/components/flow-tabs";
 import {
+  guideFlow,
   minimalExplanation,
   minimalFlow,
   readyExplanation,
   readyFlow,
-  scheduleFlow,
   webhookFlow,
 } from "@/features/flows/fixtures";
 import type { FlowDetail } from "@/features/flows/schemas";
@@ -17,6 +18,7 @@ import { mockFetch, renderWithQuery } from "@/features/test-utils/render";
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  window.localStorage.clear();
 });
 
 const exportUrl = (flow: FlowDetail) => `/api/flows/${flow.id}/export`;
@@ -99,7 +101,7 @@ describe("ExportReviewDialog (design.md Phase 3c, D-76)", () => {
   });
 
   it("shows the single no-effects sentence when all five lists are empty and the trigger is not public", () => {
-    const dialog = open(scheduleFlow);
+    const dialog = open(minimalFlow);
     expect(
       dialog.getByText(
         "This flow does not read or write data, send messages, call other services, or answer a webhook caller.",
@@ -202,5 +204,66 @@ describe("ExportReviewDialog (design.md Phase 3c, D-76)", () => {
     });
     expect(dialog.getByText("<b>trigger</b>")).toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Review before export" }).querySelector("b")).toBeNull();
+  });
+
+  it("shows the compact setup guide in place of Fill in after import (Phase 3d)", () => {
+    const dialog = open(guideFlow);
+    expect(dialog.getByText("Setup guide")).toBeInTheDocument();
+    expect(dialog.queryByText("Fill in after import")).not.toBeInTheDocument();
+    expect(dialog.getByText("Needs setup")).toBeInTheDocument();
+    expect(dialog.getByText("New service: Slack · Extra steps: Google")).toBeInTheDocument();
+    expect(dialog.getByText("0 of 22 steps done")).toBeInTheDocument();
+    expect(dialog.getByRole("progressbar", { name: "Setup progress" })).toHaveAttribute(
+      "aria-valuenow",
+      "0",
+    );
+
+    // Every section starts collapsed; no intro, evidence, or links in compact mode.
+    for (const button of dialog.getAllByRole("button", { name: "Show steps" })) {
+      expect(button).toHaveAttribute("aria-expanded", "false");
+    }
+    expect(dialog.getByText("Connect Email (SMTP)")).toBeInTheDocument();
+    expect(dialog.getByText("Already in your app")).toBeInTheDocument();
+    expect(dialog.queryByText("resend")).not.toBeInTheDocument();
+    expect(dialog.queryByText("Found in your code:")).not.toBeInTheDocument();
+    expect(dialog.queryByText("Official guides")).not.toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Open the full setup guide" })).toBeInTheDocument();
+
+    // The Phase 3c checkbox still alone unlocks the download.
+    const download = dialog.getByRole("button", { name: "Download n8n JSON" });
+    expect(download).toBeDisabled();
+  });
+
+  it("ticking a step in the compact guide never enables Download", () => {
+    const dialog = open(guideFlow);
+    const smtp = dialog.getByRole("heading", { level: 3, name: "Connect Email (SMTP)" }).closest("li");
+    expect(smtp).not.toBeNull();
+    fireEvent.click(within(smtp as HTMLElement).getByText("Show steps"));
+    fireEvent.click(
+      within(smtp as HTMLElement).getByRole("checkbox", { name: /In Resend, open API Keys/ }),
+    );
+    expect(dialog.getByText("1 of 22 steps done")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Download n8n JSON" })).toBeDisabled();
+    expect(
+      window.localStorage.getItem(`fm:setup-guide:${guideFlow.id}:v1`),
+    ).toBe(JSON.stringify(["credential:smtp:1"]));
+  });
+
+  it("Open the full setup guide closes and selects the tab through the provider", () => {
+    const onOpen = vi.fn();
+    renderWithQuery(
+      <SetupTabProvider onOpenSetup={onOpen}>
+        <ExportReviewDialog open onOpenChange={vi.fn()} flow={guideFlow} />
+      </SetupTabProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open the full setup guide" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Fill in after import when setupGuide is null", () => {
+    const dialog = open({ ...guideFlow, setupGuide: null });
+    expect(dialog.getByText("Fill in after import")).toBeInTheDocument();
+    expect(dialog.queryByText("Setup guide")).not.toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "Open the full setup guide" })).not.toBeInTheDocument();
   });
 });

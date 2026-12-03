@@ -13,11 +13,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ApiError } from "@/features/api/client";
+import { useOpenSetupTab } from "@/features/flows/components/flow-tabs";
+import { SetupGuide } from "@/features/flows/components/setup-guide";
 import { FLOW_COPY, downloadErrorText, importNotVerifiedText } from "@/features/flows/copy";
 import { downloadFlowExport } from "@/features/flows/queries";
 import type { FlowDetail } from "@/features/flows/schemas";
+import { useSetupProgress } from "@/features/flows/setup-progress";
 
-type ReviewFlow = Pick<FlowDetail, "id" | "explanation" | "importVerified" | "n8nVersion">;
+/**
+ * The export panel passes the full flow at runtime; its own prop type only
+ * names the fields it renders, so the Phase 3d fields are optional here and
+ * fall back to "no guide".
+ */
+type ReviewFlow = Pick<FlowDetail, "id" | "explanation" | "importVerified" | "n8nVersion" | "readiness" | "setupGuide">;
 
 function SectionTitle({ children }: { children: string }) {
   return <h3 className="text-sm font-medium">{children}</h3>;
@@ -48,6 +56,9 @@ function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }
   const [confirmed, setConfirmed] = useState(false);
   const download = useMutation({ mutationFn: () => downloadFlowExport(flow.id) });
   const errorCode = download.error instanceof ApiError ? download.error.code : null;
+  const setupGuide = flow.setupGuide;
+  const progress = useSetupProgress(flow.id, setupGuide);
+  const openSetupTab = useOpenSetupTab();
   const explanation = flow.explanation;
   const effects = explanation?.effects;
   const listsEmpty =
@@ -119,30 +130,46 @@ function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }
             )}
           </section>
 
-          <section className="flex flex-col gap-2">
-            <SectionTitle>{FLOW_COPY.fillInHeading}</SectionTitle>
-            {explanation.needs.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{FLOW_COPY.nothingToFillIn}</p>
-            ) : (
-              <ul className="flex flex-col gap-1.5 text-sm">
-                {explanation.needs.map((need) => (
-                  <li key={`${need.kind}:${need.label}`} className="flex items-start gap-2">
-                    {need.kind === "credential" ? (
-                      <KeyRoundIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                    ) : null}
-                    <div className="min-w-0">
-                      {need.kind === "placeholder" ? (
-                        <span className="font-mono text-xs break-all">{need.label}</span>
-                      ) : (
-                        <span className="break-words">{need.label}</span>
-                      )}
-                      <p className="text-xs text-muted-foreground break-words">{need.detail}</p>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          {setupGuide !== null ? (
+            <section className="flex flex-col gap-2" data-section="review-setup-guide">
+              <SectionTitle>{FLOW_COPY.setupGuideTab}</SectionTitle>
+              <SetupGuide
+                mode="compact"
+                guide={setupGuide}
+                progress={progress}
+                readiness={flow.readiness}
+                onOpenFullGuide={() => {
+                  onClose();
+                  openSetupTab?.();
+                }}
+              />
+            </section>
+          ) : (
+            <section className="flex flex-col gap-2">
+              <SectionTitle>{FLOW_COPY.fillInHeading}</SectionTitle>
+              {explanation.needs.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{FLOW_COPY.nothingToFillIn}</p>
+              ) : (
+                <ul className="flex flex-col gap-1.5 text-sm">
+                  {explanation.needs.map((need) => (
+                    <li key={`${need.kind}:${need.label}`} className="flex items-start gap-2">
+                      {need.kind === "credential" ? (
+                        <KeyRoundIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                      ) : null}
+                      <div className="min-w-0">
+                        {need.kind === "placeholder" ? (
+                          <span className="font-mono text-xs break-all">{need.label}</span>
+                        ) : (
+                          <span className="break-words">{need.label}</span>
+                        )}
+                        <p className="text-xs text-muted-foreground break-words">{need.detail}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
         </div>
       ) : null}
 

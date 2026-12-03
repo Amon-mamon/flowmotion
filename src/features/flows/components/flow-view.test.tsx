@@ -2,8 +2,15 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const notFound = vi.fn();
+const nav = vi.hoisted(() => ({
+  search: "",
+  pathname: "/flows/flow",
+  replace: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: nav.replace, refresh: vi.fn() }),
+  usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(nav.search),
   notFound: () => notFound(),
 }));
 
@@ -12,6 +19,7 @@ import {
   ALL_WARNINGS,
   failedFlows,
   generatingFlow,
+  guideFlow,
   minimalFlow,
   readyExplanation,
   readyFlow,
@@ -25,6 +33,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   notFound.mockReset();
+  nav.search = "";
+  nav.replace.mockReset();
+  window.localStorage.clear();
   useFlowCanvasStore.setState({ selectedNodeKey: null });
 });
 
@@ -640,5 +651,162 @@ describe("FlowView: export panel", () => {
     expect(dialog.queryByText("server text")).not.toBeInTheDocument();
     expect(click).not.toHaveBeenCalled();
     expect(dialog.getByRole("button", { name: "Download n8n JSON" })).toBeEnabled();
+  });
+});
+
+describe("FlowView: tabs and the Setup guide tab (Phase 3d)", () => {
+  const setupTab = () => screen.getByRole("tab", { name: /^Setup guide/ });
+  const overviewTab = () => screen.getByRole("tab", { name: "Overview" });
+  const tabCount = () => screen.getByTestId("setup-tab-count");
+
+  it("ready flow with a guide shows the header readiness, the tab count, and the guide", async () => {
+    serve(guideFlow);
+    view(guideFlow);
+    await screen.findByRole("heading", { level: 1, name: guideFlow.name });
+
+    const badges = within(screen.getByTestId("flow-badges"));
+    expect(badges.getByText("Needs setup")).toBeInTheDocument();
+    expect(screen.getByTestId("flow-readiness")).toHaveTextContent(
+      "New service: Slack · Extra steps: Google",
+    );
+
+    expect(screen.getByRole("tablist", { name: "Flow sections" })).toBeInTheDocument();
+    expect(overviewTab()).toHaveAttribute("aria-selected", "true");
+    expect(setupTab()).toHaveAttribute("aria-selected", "false");
+    expect(setupTab()).toHaveAttribute("aria-label", "Setup guide, 0 of 22 steps done");
+    expect(tabCount()).toHaveTextContent("0/22");
+
+    fireEvent.click(setupTab());
+    expect(setupTab()).toHaveAttribute("aria-selected", "true");
+    expect(overviewTab()).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("heading", { level: 2, name: "Set up this flow in n8n" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Flow canvas" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review before export" })).not.toBeInTheDocument();
+    expect(nav.replace).toHaveBeenCalledWith("/flows/flow?tab=setup", { scroll: false });
+
+    fireEvent.click(overviewTab());
+    expect(overviewTab()).toHaveAttribute("aria-selected", "true");
+    expect(nav.replace).toHaveBeenLastCalledWith("/flows/flow", { scroll: false });
+    await screen.findByRole("region", { name: "Flow canvas" });
+  });
+
+  it("opens the guide when the page loads with ?tab=setup", async () => {
+    nav.search = "tab=setup";
+    serve(guideFlow);
+    view(guideFlow);
+    expect(await screen.findByRole("heading", { level: 2, name: "Set up this flow in n8n" })).toBeInTheDocument();
+    expect(setupTab()).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("Left and Right arrows move and select; Home and End jump", async () => {
+    serve(guideFlow);
+    view(guideFlow);
+    await screen.findByRole("region", { name: "Flow canvas" });
+
+    overviewTab().focus();
+    fireEvent.keyDown(overviewTab(), { key: "ArrowRight" });
+    expect(setupTab()).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(setupTab());
+
+    fireEvent.keyDown(setupTab(), { key: "ArrowLeft" });
+    expect(overviewTab()).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(overviewTab());
+
+    fireEvent.keyDown(overviewTab(), { key: "End" });
+    expect(setupTab()).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(setupTab(), { key: "Home" });
+    expect(overviewTab()).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("the tab loops from the last tab to the first with ArrowRight", async () => {
+    serve(guideFlow);
+    view(guideFlow);
+    await screen.findByRole("region", { name: "Flow canvas" });
+    fireEvent.keyDown(setupTab(), { key: "ArrowRight" });
+    expect(overviewTab()).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("only the selected tab is in the tab order", async () => {
+    serve(guideFlow);
+    view(guideFlow);
+    await screen.findByRole("region", { name: "Flow canvas" });
+    expect(overviewTab()).toHaveAttribute("tabindex", "0");
+    expect(setupTab()).toHaveAttribute("tabindex", "-1");
+    fireEvent.click(setupTab());
+    expect(overviewTab()).toHaveAttribute("tabindex", "-1");
+    expect(setupTab()).toHaveAttribute("tabindex", "0");
+  });
+
+  it("a ready flow without a setup guide shows the unavailable notice and no count", async () => {
+    serve(minimalFlow);
+    view(minimalFlow);
+    await screen.findByRole("region", { name: "Flow canvas" });
+    expect(screen.queryByTestId("setup-tab-count")).not.toBeInTheDocument();
+    expect(setupTab()).not.toHaveAttribute("aria-label");
+
+    fireEvent.click(setupTab());
+    expect(
+      screen.getByText(
+        "The setup guide is not available for this flow. The export panel on the Overview tab still lists what to connect.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2, name: "Set up this flow in n8n" })).not.toBeInTheDocument();
+  });
+
+  it("generating and failed flows show no tabs", async () => {
+    serve(generatingFlow);
+    const first = view(generatingFlow);
+    await screen.findByText("Generating your flow. This usually takes less than two minutes.");
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+    first.unmount();
+
+    const failed = failedFlows.INTERNAL;
+    serve(failed);
+    view(failed);
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  });
+
+  it("progress is shared between the tab and the review dialog, and Open the full setup guide selects the tab", async () => {
+    serve(guideFlow);
+    view(guideFlow);
+    await screen.findByRole("button", { name: "Review before export" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Review before export" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Review before export" }));
+    const smtp = dialog.getByRole("heading", { level: 3, name: "Connect Email (SMTP)" }).closest("li");
+    fireEvent.click(within(smtp as HTMLElement).getByText("Show steps"));
+    fireEvent.click(
+      within(smtp as HTMLElement).getByRole("checkbox", { name: /In Resend, open API Keys/ }),
+    );
+    expect(dialog.getByText("1 of 22 steps done")).toBeInTheDocument();
+
+    // Open the full setup guide closes the dialog and selects the tab.
+    fireEvent.click(dialog.getByRole("button", { name: "Open the full setup guide" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(setupTab()).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("1 of 22 steps done")).toBeInTheDocument();
+    expect(tabCount()).toHaveTextContent("1/22");
+    expect(window.localStorage.getItem(`fm:setup-guide:${guideFlow.id}:v1`)).toBe(
+      JSON.stringify(["credential:smtp:1"]),
+    );
+  });
+
+  it("a section label with HTML characters stays literal text", async () => {
+    const flow: FlowDetail = {
+      ...guideFlow,
+      setupGuide: {
+        ...guideFlow.setupGuide!,
+        sections: guideFlow.setupGuide!.sections.map((section) =>
+          section.id === "credential:smtp" ? { ...section, usedBy: ["<b>Send receipt</b>"] } : section,
+        ),
+      },
+    };
+    serve(flow);
+    view(flow);
+    await screen.findByRole("button", { name: "Review before export" });
+    fireEvent.click(setupTab());
+    expect(screen.getByText("Used by <b>Send receipt</b>")).toBeInTheDocument();
+    expect(document.querySelector("b")).toBeNull();
   });
 });

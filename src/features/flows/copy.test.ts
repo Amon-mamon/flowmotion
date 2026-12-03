@@ -8,6 +8,12 @@ import {
   flowFailedMessage,
   importNotVerifiedText,
   majorMinor,
+  setupAllDoneText,
+  setupCopyAriaLabel,
+  setupProgressText,
+  setupSectionDoneText,
+  setupTabAriaLabel,
+  setupUsedByText,
   sizeLine,
   usedByText,
 } from "@/features/flows/copy";
@@ -83,6 +89,28 @@ describe("flow copy (design.md exact strings)", () => {
       reviewCheckbox: "I understand what this flow does and what I need to set up in n8n.",
       cancel: "Cancel",
       downloaded: "Downloaded. You can close this window.",
+      overviewTab: "Overview",
+      setupGuideTab: "Setup guide",
+      tabsLabel: "Flow sections",
+      setupHeading: "Set up this flow in n8n",
+      setupBody:
+        "Follow these steps after you download the file. Flow Motion wrote them for the services this flow uses; it does not do them for you.",
+      setupSavedLocally: "Your progress is saved in this browser only.",
+      setupReset: "Reset progress",
+      setupShowSteps: "Show steps",
+      setupHideSteps: "Hide steps",
+      setupFoundInCode: "Found in your code:",
+      setupOfficialGuides: "Official guides",
+      setupStatusExisting: "Already in your app",
+      setupStatusExtraSetup: "Extra steps",
+      setupStatusNewService: "New service",
+      setupUnavailable:
+        "The setup guide is not available for this flow. The export panel on the Overview tab still lists what to connect.",
+      setupOpenFull: "Open the full setup guide",
+      copy: "Copy",
+      copied: "Copied",
+      copyFailed: "Copy failed",
+      opensInNewTab: " (opens in a new tab)",
     });
   });
 
@@ -143,5 +171,17 @@ describe("flow copy (design.md exact strings)", () => {
     expect(sizeLine({ level: "standard", steps: 4, services: 2, branchPoints: 2 })).toBe(
       "4 steps · 2 services · 2 branch points",
     );
+  });
+
+  it("setup guide counts and labels (design.md, Phase 3d)", () => {
+    expect(setupTabAriaLabel(3, 9)).toBe("Setup guide, 3 of 9 steps done");
+    expect(setupProgressText(0, 5)).toBe("0 of 5 steps done");
+    expect(setupProgressText(5, 5)).toBe("5 of 5 steps done");
+    expect(setupAllDoneText(9)).toBe("All 9 steps done.");
+    expect(setupSectionDoneText(1, 3)).toBe("1 of 3");
+    expect(setupUsedByText(["Send receipt"])).toBe("Used by Send receipt");
+    expect(setupUsedByText(["Send receipt", "Notify team"])).toBe("Used by Send receipt, Notify team");
+    expect(setupUsedByText([])).toBeNull();
+    expect(setupCopyAriaLabel("YOUR_SLACK_CHANNEL")).toBe("Copy YOUR_SLACK_CHANNEL");
   });
 });
