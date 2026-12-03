@@ -1,6 +1,6 @@
 import type { z } from "zod";
 
-import { parseTemplate } from "@/lib/flowspec/expression";
+import { parseTemplate, type ExpressionRef } from "@/lib/flowspec/expression";
 import { computeRequiredCredentials } from "@/lib/flowspec/credentials";
 import { loopBackEdges, longestPathDepths, normalizeEdges, reachableFrom, upstreamOf } from "@/lib/flowspec/graph";
 import { TEXT_RULE_MESSAGE } from "@/lib/flowspec/values";
@@ -16,12 +16,12 @@ import {
 } from "@/schemas/flowspec";
 
 /**
- * FlowSpec rules F1..F12 (docs/contract.md section 7). Pure. Run after the
+ * FlowSpec rules F1..F13 (docs/contract.md section 7). Pure. Run after the
  * Zod schema on every model draft; the ids are stable and are the only thing
  * fed back to the model or written to logs.
  */
 
-export const FLOWSPEC_RULES = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"] as const;
+export const FLOWSPEC_RULES = ["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13"] as const;
 export type FlowSpecRule = (typeof FLOWSPEC_RULES)[number];
 
 export interface FlowSpecError {
@@ -39,6 +39,19 @@ const TRIGGER_KINDS: Readonly<Record<string, "manual" | "webhook" | "schedule">>
   [WEBHOOK_TYPE]: "webhook",
   [`${NODE_TYPE_PREFIX}scheduleTrigger`]: "schedule",
 };
+
+/**
+ * F13 (BUG-1, D-91): the first path segments n8n's webhook node output has.
+ * The request payload is under `body`, never at the item root.
+ */
+export const WEBHOOK_OUTPUT_FIELDS: ReadonlySet<string> = new Set([
+  "body",
+  "headers",
+  "params",
+  "query",
+  "webhookUrl",
+  "executionMode",
+]);
 
 /** The path the scanner sees: a plain JSON file, so no file-specific rule applies. */
 const SCAN_PATH = "flowspec.json";
@@ -171,14 +184,17 @@ export function checkFlowSpec(draft: FlowSpecDraft): CheckFlowSpecResult {
 
     // F8 (second half): $node["<label>"] must name an upstream node.
     const keyByLabel = new Map(nodes.map((node) => [node.label, node.key]));
+    const refsByKey = new Map<string, ExpressionRef[]>();
     for (const node of nodes) {
       const strings: string[] = [];
       collectStrings(node.params, strings);
-      const refs = strings.flatMap((value) => {
+      const expressionRefs = strings.flatMap((value) => {
         if (!value.includes("{{")) return [];
         const parsed = parseTemplate(value);
-        return parsed.ok ? parsed.nodeRefs : [];
+        return parsed.ok ? parsed.refs : [];
       });
+      refsByKey.set(node.key, expressionRefs);
+      const refs = expressionRefs.flatMap((ref) => (ref.node === null ? [] : [ref.node]));
       if (refs.length === 0) continue;
       const upstream = upstreamOf(node.key, edges);
       const allUpstream = refs.every((label) => {
@@ -186,6 +202,24 @@ export function checkFlowSpec(draft: FlowSpecDraft): CheckFlowSpecResult {
         return key !== undefined && key !== node.key && upstream.has(key);
       });
       if (!allUpstream) errors.push({ rule: "F8", nodeKey: node.key });
+    }
+
+    // F13 (BUG-1, D-91): webhook payload paths. On a node whose only direct
+    // upstream is the webhook trigger, `$json.<path>` reads the webhook output,
+    // so its first segment must be one of WEBHOOK_OUTPUT_FIELDS; the same holds
+    // for `$node["<webhook label>"].json.<path>` on any node. After any other
+    // node (set, renameKeys, httpRequest, …) root fields are legitimate.
+    if (trigger !== undefined && trigger.nodeType === WEBHOOK_TYPE) {
+      for (const node of nodes) {
+        if (node.key === trigger.key) continue;
+        const incoming = edges.filter((edge) => edge.to === node.key);
+        const afterWebhook = incoming.length > 0 && incoming.every((edge) => edge.from === trigger.key);
+        const broken = (refsByKey.get(node.key) ?? []).some((ref) => {
+          const readsWebhook = ref.node === null ? afterWebhook : ref.node === trigger.label;
+          return readsWebhook && (ref.head === null || !WEBHOOK_OUTPUT_FIELDS.has(ref.head));
+        });
+        if (broken) errors.push({ rule: "F13", nodeKey: node.key });
+      }
     }
   }
 

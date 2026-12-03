@@ -119,11 +119,11 @@ export const GENERATE_MAX_FEEDBACK = 20;
 
 /**
  * Feedback rule ids, all produced by our code (never model text): FlowSpec
- * rules F1..F12, validator rules V1..V10, `assertExportSafe` rules, and the
+ * rules F1..F13, validator rules V1..V10, `assertExportSafe` rules, and the
  * parse failures before `checkFlowSpec` can run (OQ-33).
  */
 export const FEEDBACK_RULES = [
-  "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12",
+  "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13",
   "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10",
   "EXPORT_SHAPE", "EXPORT_SIZE", "EXPORT_SECRET", "EXPORT_CREDENTIALS", "EXPORT_TYPE",
   "EMPTY", "NO_JSON", "SCHEMA",

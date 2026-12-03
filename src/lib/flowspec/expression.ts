@@ -32,8 +32,18 @@ export type TemplateSegment =
   | { kind: "literal"; text: string }
   | { kind: "expression"; text: string /* including the braces */; nodeRefs: string[] };
 
+/**
+ * One reference inside an expression: `node` is the `$node["<label>"]` label
+ * (null for `$json`), `head` the first path segment's name (null when the
+ * first segment is an integer index). Used by rule F13 (D-91).
+ */
+export interface ExpressionRef {
+  node: string | null;
+  head: string | null;
+}
+
 export type TemplateResult =
-  | { ok: true; hasExpression: boolean; segments: TemplateSegment[]; nodeRefs: string[] }
+  | { ok: true; hasExpression: boolean; segments: TemplateSegment[]; nodeRefs: string[]; refs: ExpressionRef[] }
   | { ok: false };
 
 export type ExpressionResult = { ok: true; nodeRefs: string[] } | { ok: false };
@@ -53,6 +63,9 @@ function isSpace(code: number): boolean {
 class Scanner {
   pos = 0;
   readonly nodeRefs: string[] = [];
+  readonly refs: ExpressionRef[] = [];
+  /** The first segment's name of the last path parsed (null for an index). */
+  pathHead: string | null = null;
   /** Whether the last operand parsed was a `$json` / `$node` reference. */
   lastWasRef = false;
 
@@ -113,18 +126,21 @@ class Scanner {
 
   path(): boolean {
     let segments = 0;
+    this.pathHead = null;
     for (;;) {
       const char = this.source[this.pos];
       if (char === ".") {
         this.pos += 1;
         const name = this.fieldName();
         if (name === null || FORBIDDEN_PROPERTIES.has(name)) return false;
+        if (segments === 0) this.pathHead = name;
       } else if (char === "[") {
         this.pos += 1;
         const next = this.source[this.pos];
         if (next === '"' || next === "'") {
           const key = this.string();
           if (key === null || FORBIDDEN_PROPERTIES.has(key)) return false;
+          if (segments === 0) this.pathHead = key;
         } else if (!this.digits(MAX_INDEX_DIGITS)) {
           return false;
         }
@@ -147,13 +163,18 @@ class Scanner {
 
   operand(): boolean {
     this.lastWasRef = this.source.startsWith("$json", this.pos) || this.source.startsWith("$node[", this.pos);
-    if (this.take("$json")) return this.path() && this.boundary();
+    if (this.take("$json")) {
+      if (!this.path() || !this.boundary()) return false;
+      this.refs.push({ node: null, head: this.pathHead });
+      return true;
+    }
     if (this.take("$node[")) {
       const label = this.string();
       if (label === null) return false;
       if (!this.take("].json")) return false;
       if (!this.path() || !this.boundary()) return false;
       this.nodeRefs.push(label);
+      this.refs.push({ node: label, head: this.pathHead });
       return true;
     }
     const char = this.source[this.pos];
@@ -179,21 +200,26 @@ class Scanner {
 
 /** Parses the text between `{{` and `}}`. */
 export function parseExpression(source: string): ExpressionResult {
+  const scanned = scanExpression(source);
+  return scanned === null ? { ok: false } : { ok: true, nodeRefs: scanned.nodeRefs };
+}
+
+function scanExpression(source: string): Scanner | null {
   const scanner = new Scanner(source);
   scanner.skipSpaces();
-  if (!scanner.operand()) return { ok: false };
+  if (!scanner.operand()) return null;
   const firstIsRef = scanner.lastWasRef;
   scanner.skipSpaces();
   // S3aR-2: a literal stands alone never; only inside a comparison.
-  if (!firstIsRef && scanner.pos >= source.length) return { ok: false };
+  if (!firstIsRef && scanner.pos >= source.length) return null;
   if (scanner.pos < source.length) {
-    if (!scanner.comparator()) return { ok: false };
+    if (!scanner.comparator()) return null;
     scanner.skipSpaces();
-    if (!scanner.operand()) return { ok: false };
+    if (!scanner.operand()) return null;
     scanner.skipSpaces();
   }
-  if (scanner.pos !== source.length) return { ok: false };
-  return { ok: true, nodeRefs: scanner.nodeRefs };
+  if (scanner.pos !== source.length) return null;
+  return scanner;
 }
 
 /**
@@ -203,6 +229,7 @@ export function parseExpression(source: string): ExpressionResult {
 export function parseTemplate(text: string): TemplateResult {
   const segments: TemplateSegment[] = [];
   const nodeRefs: string[] = [];
+  const refs: ExpressionRef[] = [];
   let pos = 0;
   let hasExpression = false;
   while (pos < text.length) {
@@ -219,15 +246,16 @@ export function parseTemplate(text: string): TemplateResult {
     if (close === -1) return { ok: false };
     const inner = text.slice(open + 2, close);
     if (inner.includes("{{")) return { ok: false };
-    const parsed = parseExpression(inner);
-    if (!parsed.ok) return { ok: false };
+    const parsed = scanExpression(inner);
+    if (parsed === null) return { ok: false };
     if (open > pos) segments.push({ kind: "literal", text: text.slice(pos, open) });
-    segments.push({ kind: "expression", text: text.slice(open, close + 2), nodeRefs: parsed.nodeRefs });
+    segments.push({ kind: "expression", text: text.slice(open, close + 2), nodeRefs: [...parsed.nodeRefs] });
     nodeRefs.push(...parsed.nodeRefs);
+    refs.push(...parsed.refs);
     hasExpression = true;
     pos = close + 2;
   }
-  return { ok: true, hasExpression, segments, nodeRefs };
+  return { ok: true, hasExpression, segments, nodeRefs, refs };
 }
 
 /** `:` followed by `//`, `/\\`, `\\`, or `\\/`: a scheme separator in any form (D-51, S3aR-2). */

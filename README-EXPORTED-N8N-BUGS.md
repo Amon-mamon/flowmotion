@@ -12,8 +12,8 @@ export imported by hand, webhook called with `curl`. Date: 2026-12-02.
 
 ## BUG-1 (high) · Webhook payload fields referenced as `$json.<field>` instead of `$json.body.<field>`
 
-**Status:** found 2026-12-02, not fixed. Owner confirmed the flow works after a
-manual edit.
+**Status:** found 2026-12-02, fixed 2026-12-03 (FlowSpec rule F13, D-91). Owner
+confirmed the flow works after a manual edit.
 
 ### Symptom
 

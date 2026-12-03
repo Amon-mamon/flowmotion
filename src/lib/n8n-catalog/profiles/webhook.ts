@@ -32,5 +32,5 @@ export const webhookProfile = defineProfile({
         (params.respond === "immediately" ? " n8n answers at once." : " A later step sends the answer."),
     ),
   promptReference:
-    'webhook: HTTP trigger; the request body is at $json.body. params: { path: lowercase letters, digits and "-" (1..64), method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", respond: "immediately" | "respondNode" } ("respondNode" requires a respondToWebhook node in the flow)',
+    'webhook: HTTP trigger; the request body is at $json.body. On the node directly after the webhook, payload fields are $json.body.<field>; never $json.<field> (output: body, headers, params, query, webhookUrl, executionMode). params: { path: lowercase letters, digits and "-" (1..64), method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", respond: "immediately" | "respondNode" } ("respondNode" requires a respondToWebhook node in the flow)',
 });

@@ -95,6 +95,7 @@ const FLOWSPEC_RULES_TEXT = [
   'F10 respondToWebhook only when the trigger is a webhook with respond "respondNode", and such a webhook flow has at least one respondToWebhook.',
   "F11 tests: at least one case, trigger.kind equals the trigger node's kind, every key in mocks/expect is a node key, reachedNodes not empty.",
   "F12 the FlowSpec JSON is at most 256 KB.",
+  "F13 On the node directly after the webhook, payload fields are $json.body.<field>; never $json.<field>. Webhook output has only body, headers, params, query, webhookUrl and executionMode, so every $json path there (and every $node[\"<webhook label>\"].json path anywhere) starts with one of them. After any other node (for example set), use the fields that node outputs.",
 ].join("\n");
 
 const CLOSING = "Respond with the FlowSpecDraft JSON object only.";
@@ -113,6 +114,7 @@ export const FEEDBACK_HINTS: Readonly<Record<FeedbackRule, string>> = {
   F10: "respondToWebhook / webhook respond mismatch",
   F11: "tests do not match the flow",
   F12: "output too large",
+  F13: "webhook payload fields are $json.body.<field>, never $json.<field>",
   V1: "export shape",
   V2: "node type or version",
   V3: "node names",
