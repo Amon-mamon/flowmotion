@@ -47,6 +47,7 @@ const state = vi.hoisted(() => ({
   forceValidatorOk: false,
   explainThrows: false,
   explainInvalid: false,
+  guideThrows: false,
 }));
 
 const m = vi.hoisted(() => ({
@@ -112,6 +113,16 @@ vi.mock("@/lib/explain/flow", async (importOriginal) => {
       const built = real.explainFlow(...args);
       // Forced schema failure (R3c / S3c-3): a summary over the 1,000 cap.
       return state.explainInvalid ? { ...built, summary: "x".repeat(1001) } : built;
+    },
+  };
+});
+vi.mock("@/lib/setup-guides/build", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/setup-guides/build")>();
+  return {
+    ...real,
+    buildSetupGuide: (...args: Parameters<typeof real.buildSetupGuide>) => {
+      if (state.guideThrows) throw new Error("guide failed");
+      return real.buildSetupGuide(...args);
     },
   };
 });
@@ -270,6 +281,7 @@ beforeEach(() => {
   state.forceValidatorOk = false;
   state.explainThrows = false;
   state.explainInvalid = false;
+  state.guideThrows = false;
   seed();
   m.getUser.mockResolvedValue({ data: { user: { id: USER_A, email: "a@example.com" } }, error: null });
   m.insertGenerateJobs.mockImplementation(async () => {
@@ -790,5 +802,87 @@ describe("Phase 3c read paths (contract section 11 'Phase 3c' items 7-8)", () =>
     const detail = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_READY}`), ctx(FLOW_READY)))).data);
     expect(detail).toMatchObject({ status: "ready", nodes: [], edges: [], checklist: null, size: null, explanation: null });
     expect(m.logInfo).toHaveBeenCalledWith("flows.view", { flowId: FLOW_READY, code: "STORED_FLOW_UNREADABLE" });
+  });
+});
+
+describe("Phase 3d read paths (contract section 11 'Phase 3d' B6)", () => {
+  const SIGNALS = [
+    { kind: "dependency", filePath: "package.json", line: null, label: "@slack/web-api" },
+    { kind: "env_var", filePath: ".env.example", line: 2, label: "SLACK_BOT_TOKEN" },
+    { kind: "broken" },
+  ];
+
+  it("recommendations carry readiness for a legacy row; node_types and required_credentials both count; one analysis query", async () => {
+    state.tables.analyses = [
+      { id: ANALYSIS_1, project_id: PROJECT_A, user_id: USER_A, status: "done", finished_at: "2026-11-27T10:00:00+00:00", started_at: "2026-11-27T09:00:00+00:00", signals: SIGNALS },
+    ];
+    const recs = state.tables.recommendations ?? [];
+    // REC_1: legacy row (Phase 3c nulls), Slack only from required_credentials.
+    Object.assign(recs[0] ?? {}, { category: null, size_estimate: null, how_it_works: null });
+    // REC_2: the model listed nothing, but a gmail node needs Google.
+    Object.assign(recs[1] ?? {}, { required_credentials: [], node_types: ["n8n-nodes-base.webhook", "n8n-nodes-base.gmail"] });
+    // REC_3: an invalid credential name is dropped.
+    Object.assign(recs[2] ?? {}, { required_credentials: ["Stripe"], node_types: ["n8n-nodes-base.webhook"] });
+    state.order = [];
+    const response = await getRecommendations(get(`/api/projects/${PROJECT_A}/recommendations`), ctx(PROJECT_A));
+    const data = recommendationsResponseSchema.parse((await json(response)).data);
+    const byId = new Map(data.recommendations.map((item) => [item.id, item]));
+    expect(byId.get(REC_1)?.readiness).toEqual({ level: "ready", usesExisting: ["Slack"], extraSetup: [], newServices: [] });
+    expect(byId.get(REC_2)?.readiness).toEqual({ level: "needs_setup", usesExisting: [], extraSetup: [], newServices: ["Google"] });
+    expect(byId.get(REC_3)?.readiness).toEqual({ level: "ready", usesExisting: [], extraSetup: [], newServices: [] });
+    expect(state.order.filter((step) => step === "select:analyses")).toHaveLength(1);
+    expect(state.selects.find((entry) => entry.table === "analyses")?.columns).toBe("id, signals");
+  });
+
+  it("an analysis without stored signals → every credential reads as new (never more ready)", async () => {
+    state.tables.analyses = [
+      { id: ANALYSIS_1, project_id: PROJECT_A, user_id: USER_A, status: "done", finished_at: "2026-11-27T10:00:00+00:00", started_at: "2026-11-27T09:00:00+00:00", signals: "oops" },
+    ];
+    const data = recommendationsResponseSchema.parse(
+      (await json(await getRecommendations(get(`/api/projects/${PROJECT_A}/recommendations?analysisId=${ANALYSIS_1}`), ctx(PROJECT_A)))).data,
+    );
+    expect(data.recommendations.find((r) => r.id === REC_1)?.readiness).toMatchObject({ level: "needs_setup", newServices: ["Slack"] });
+  });
+
+  it("flow detail carries readiness and setupGuide for ready flows (one signals select), nulls otherwise", async () => {
+    (state.tables.analyses ?? []).forEach((row) => Object.assign(row, { signals: SIGNALS }));
+    state.tables.flows = [
+      flow(FLOW_READY),
+      flow(FLOW_GEN, { status: "generating", flow_spec: null, n8n_json: null, setup_checklist: null, catalog_version: null, n8n_version: null }),
+    ];
+    state.order = [];
+    const ready = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_READY}`), ctx(FLOW_READY)))).data);
+    const required = SPEC.requiredCredentials.map((c) => c.type);
+    expect(required).toContain("Slack");
+    expect(ready.readiness?.usesExisting).toContain("Slack");
+    expect(ready.setupGuide?.sections[0]?.id).toBe("import");
+    expect(ready.setupGuide?.sections.find((s) => s.id === "credential:slackApi")).toMatchObject({
+      status: "existing",
+      evidence: ["@slack/web-api", "SLACK_BOT_TOKEN"],
+    });
+    expect(state.order.filter((step) => step === "select:analyses")).toHaveLength(2);
+    expect(state.selects.filter((entry) => entry.table === "analyses").map((entry) => entry.columns)).toContain("signals");
+    state.order = [];
+    const generating = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_GEN}`), ctx(FLOW_GEN)))).data);
+    expect(generating).toMatchObject({ readiness: null, setupGuide: null });
+    expect(state.order.filter((step) => step === "select:analyses")).toHaveLength(1);
+  });
+
+  it("a forced guide build failure → both null, the log line, the rest of FlowDetail intact", async () => {
+    state.tables.flows = [flow(FLOW_READY)];
+    state.guideThrows = true;
+    const detail = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_READY}`), ctx(FLOW_READY)))).data);
+    expect(detail).toMatchObject({ status: "ready", readiness: null, setupGuide: null });
+    expect(detail.nodes.length).toBeGreaterThan(0);
+    expect(detail.checklist).not.toBeNull();
+    expect(detail.explanation).not.toBeNull();
+    expect(m.logInfo).toHaveBeenCalledWith("flows.view", { flowId: FLOW_READY, code: "SETUP_GUIDE_UNREADABLE" });
+  });
+
+  it("the unreadable fallback also nulls readiness and setupGuide", async () => {
+    state.tables.flows = [flow(FLOW_READY)];
+    state.explainThrows = true;
+    const detail = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_READY}`), ctx(FLOW_READY)))).data);
+    expect(detail).toMatchObject({ readiness: null, setupGuide: null, checklist: null });
   });
 });

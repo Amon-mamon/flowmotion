@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { detectServices } from "@/lib/services/detect";
+import { recommendationReadiness } from "@/lib/services/readiness";
+
 import {
   MAX_SIGNALS,
   analysisStatusSchema,
@@ -24,6 +27,7 @@ import {
   type Recommendation,
 } from "@/schemas/recommendation";
 import type { Project, ProjectAnalysisSummary } from "@/schemas/project";
+import type { DetectedService } from "@/schemas/services";
 
 /**
  * Database row schemas (snake_case) and mappers to the camelCase DTOs in
@@ -211,8 +215,8 @@ export function toAnalysisDto(row: AnalysisRow): Analysis {
     errorCode: errorCode.success ? errorCode.data : null,
     startedAt: row.started_at === null ? null : toIso(row.started_at),
     finishedAt: row.finished_at === null ? null : toIso(row.finished_at),
-    // TEMPORARY (Phase 3d B1): safe default until B6 computes detectServices(signals).
-    detectedServices: [],
+    // Phase 3d (D-93): derived at read time from the stored signals, no column.
+    detectedServices: detectServices(signals),
   };
 }
 
@@ -285,7 +289,11 @@ export function deriveRecommendationStatus(newest: NewestFlow | undefined): Pick
   return { status: "new", flowId: newest.id };
 }
 
-export function toRecommendationDto(row: RecommendationRow, newest?: NewestFlow): Recommendation {
+export function toRecommendationDto(
+  row: RecommendationRow,
+  newest?: NewestFlow,
+  detected: readonly DetectedService[] = [],
+): Recommendation {
   return {
     id: row.id,
     analysisId: row.analysis_id,
@@ -304,8 +312,8 @@ export function toRecommendationDto(row: RecommendationRow, newest?: NewestFlow)
     category: automationCategorySchema.catch("other").parse(row.category ?? "other"),
     sizeEstimate: automationSizeSchema.nullable().catch(null).parse(row.size_estimate ?? null),
     howItWorks: howItWorksSchema.nullable().catch(null).parse(row.how_it_works ?? null),
-    // TEMPORARY (Phase 3d B1): safe default until B6 computes readiness from node_types,
-    // required_credentials and the analysis's signals.
-    readiness: { level: "ready", usesExisting: [], extraSetup: [], newServices: [] },
+    // Phase 3d (D-94): computed by code from node_types, the valid required_credentials,
+    // and the analysis's detected services; never the model's list alone.
+    readiness: recommendationReadiness(row.node_types, row.required_credentials, detected),
   };
 }

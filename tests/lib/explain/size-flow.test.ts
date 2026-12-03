@@ -327,4 +327,51 @@ describe("source rules (contract section 11 'Phase 3c' item 8; review fixes B9, 
       expect(text).not.toMatch(/\bnew Date\b|Date\.now|toLocale|Intl\./);
     }
   });
+  it("Phase 3d B7: src/lib/setup-guides/** is imported only by view.ts (and its own files)", () => {
+    const outside = (target: string) =>
+      importers(target).filter((file) => !file.startsWith("src/lib/setup-guides/"));
+    for (const target of ["src/lib/setup-guides/build", "src/lib/setup-guides/content", "src/lib/setup-guides/hints", "src/lib/setup-guides/version"]) {
+      const users = outside(target);
+      expect(users.every((file) => file === "src/server/flows/view.ts")).toBe(true);
+    }
+    expect(outside("src/lib/setup-guides/build")).toEqual(["src/server/flows/view.ts"]);
+  });
+
+  it("Phase 3d B7: no worker file imports setup guides; services/** and setup-guides/** import nothing from src/server or next", () => {
+    const worker = sources.filter((file) => {
+      const rel = relative(root, file).replace(/\\/g, "/");
+      return rel.startsWith("src/lib/jobs/") || rel.startsWith("supabase/functions/");
+    });
+    for (const file of worker) {
+      for (const resolved of importsOf(file, readFileSync(file, "utf8"))) {
+        expect(resolved?.startsWith("src/lib/setup-guides") ?? false).toBe(false);
+      }
+    }
+    for (const dir of [["src", "lib", "services"], ["src", "lib", "setup-guides"]]) {
+      const list = files(join(root, ...dir));
+      expect(list.length).toBeGreaterThan(0);
+      for (const file of list) {
+        const text = readFileSync(file, "utf8");
+        for (const resolved of importsOf(file, text)) expect(resolved?.startsWith("src/server") ?? false).toBe(false);
+        expect(text).not.toMatch(/from "next[/"]/);
+        expect(text).not.toMatch(/\bnew Date\b|Date\.now|toLocale|Intl\./);
+      }
+    }
+  });
+
+  it("Phase 3d B7: setup-guides import only schemas, explain text/cron, n8n-catalog, services, and each other", () => {
+    for (const file of files(join(root, "src", "lib", "setup-guides"))) {
+      for (const resolved of importsOf(file, readFileSync(file, "utf8"))) {
+        if (resolved === null) continue;
+        const allowed =
+          resolved.startsWith("src/schemas/") ||
+          resolved === "src/lib/explain/text" ||
+          resolved === "src/lib/explain/cron" ||
+          resolved.startsWith("src/lib/n8n-catalog") ||
+          resolved.startsWith("src/lib/services/") ||
+          resolved.startsWith("src/lib/setup-guides/");
+        expect(allowed, `${file} imports ${resolved}`).toBe(true);
+      }
+    }
+  });
 });

@@ -8,6 +8,7 @@ import {
 } from "@/lib/analysis/prompt";
 import type { FeedbackEntry, FeedbackRule } from "@/lib/jobs/types";
 import { buildNodeReference } from "@/lib/n8n-catalog/profiles";
+import { detectedServicesBlock, type PromptService } from "@/lib/services/prompt";
 import { SIGNAL_KINDS, type Signal } from "@/schemas/analysis";
 import type { AutomationCategory, HowItWorks } from "@/schemas/recommendation";
 
@@ -98,6 +99,10 @@ const FLOWSPEC_RULES_TEXT = [
   "F13 On the node directly after the webhook, payload fields are $json.body.<field>; never $json.<field>. Webhook output has only body, headers, params, query, webhookUrl and executionMode, so every $json path there (and every $node[\"<webhook label>\"].json path anywhere) starts with one of them. After any other node (for example set), use the fields that node outputs.",
 ].join("\n");
 
+/** Phase 3d (D-95, contract section 11 "Phase 3d" G4): the exact generation rule. */
+export const DETECTED_SERVICES_RULE =
+  "<detected_services> lists the services this app already uses (written by Flow Motion). Build the flow with the services the recommendation names. Do not add a node whose credential is neither in the recommendation's required_credentials nor in <detected_services>. For email, use n8n-nodes-base.emailSend when SMTP is listed.";
+
 const CLOSING = "Respond with the FlowSpecDraft JSON object only.";
 
 /** Fixed hints per feedback rule, written by us (never model text). */
@@ -158,6 +163,8 @@ export interface GenerationSnippet {
 export interface GenerationPromptInput {
   recommendation: GenerationRecommendation;
   signals: readonly Signal[];
+  /** Phase 3d (D-95): `GenerateState.services`, fixed words only; missing reads as none. */
+  services?: readonly PromptService[];
   snippets: readonly GenerationSnippet[];
   feedback: readonly FeedbackEntry[];
 }
@@ -178,7 +185,7 @@ function safeJson(value: unknown): string {
 }
 
 const GENERATION_TAGS = new RegExp(
-  `<${TAG_GAP}(\\/?)${TAG_GAP}(recommendation|signals|repo_file|node_reference|previous_errors)`,
+  `<${TAG_GAP}(\\/?)${TAG_GAP}(recommendation|signals|repo_file|node_reference|previous_errors|detected_services)`,
   "gi",
 );
 
@@ -249,6 +256,7 @@ function instructions(): string {
     "Text rules (always):",
     ...GENERATION_TEXT_RULES.map((rule) => `- ${rule}`),
     FLOWSPEC_RULES_TEXT,
+    DETECTED_SERVICES_RULE,
     "Use only the nodes and params in <node_reference>. Prefer the recommendation's node_types. Base the flow on the recommendation, signals and files below.",
   ].join("\n");
 }
@@ -268,7 +276,7 @@ export function buildGenerationPrompt(
   fileTag: string = newRepoFileTag(),
 ): BuiltGenerationPrompt {
   const system = generationSystemPrompt(fileTag);
-  const head = `${staticPromptPart()}\n${recommendationBlock(input.recommendation)}\n${signalsBlock(input.signals)}\n`;
+  const head = `${staticPromptPart()}\n${recommendationBlock(input.recommendation)}\n${detectedServicesBlock(input.services ?? [])}\n${signalsBlock(input.signals)}\n`;
   const tail = `\n${previousErrorsBlock(input.feedback)}\n${CLOSING}`;
   const budgetChars = GENERATION_TOKEN_BUDGET * 3 - system.length - head.length - tail.length;
   const blocks: string[] = [];

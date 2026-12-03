@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { parseStoredSignals } from "@/lib/services/detect";
 import { createClient } from "@/lib/supabase/server";
 import {
   ANALYSIS_COLUMNS,
@@ -16,7 +17,7 @@ import {
   type RecommendationRow,
 } from "@/server/db-rows";
 import { ApiError } from "@/server/http";
-import { ACTIVE_ANALYSIS_STATUSES } from "@/schemas/analysis";
+import { ACTIVE_ANALYSIS_STATUSES, type Signal } from "@/schemas/analysis";
 
 /**
  * Analysis data access (contract sections 5 and 6, Phase 2). Reads use the
@@ -66,22 +67,46 @@ export async function resolveAnalysisId(
   projectId: string,
   analysisId: string | undefined,
 ): Promise<string | null> {
+  return (await resolveAnalysisRow(userId, projectId, analysisId, "id"))?.id ?? null;
+}
+
+/**
+ * Phase 3d (D-94): like `resolveAnalysisId`, with the analysis's stored
+ * signals selected in the same query (unparsable items dropped).
+ */
+export async function resolveAnalysisWithSignals(
+  userId: string,
+  projectId: string,
+  analysisId: string | undefined,
+): Promise<{ id: string; signals: Signal[] } | null> {
+  const row = await resolveAnalysisRow(userId, projectId, analysisId, "id, signals");
+  return row === null ? null : { id: row.id, signals: parseStoredSignals(row.signals) };
+}
+
+const resolvedRowSchema = z.object({ id: z.uuid(), signals: z.unknown().optional() });
+
+async function resolveAnalysisRow(
+  userId: string,
+  projectId: string,
+  analysisId: string | undefined,
+  columns: "id" | "id, signals",
+): Promise<{ id: string; signals?: unknown } | null> {
   const supabase = await createClient();
   if (analysisId !== undefined) {
     const { data, error } = await supabase
       .from("analyses")
-      .select("id")
+      .select(columns)
       .eq("user_id", userId)
       .eq("project_id", projectId)
       .eq("id", analysisId)
       .maybeSingle();
     if (error !== null) throw new Error(`analysis select failed: ${error.code ?? "unknown"}`);
     if (data === null) throw new ApiError("NOT_FOUND");
-    return analysisId;
+    return { ...resolvedRowSchema.parse(data), id: analysisId };
   }
   const { data, error } = await supabase
     .from("analyses")
-    .select("id")
+    .select(columns)
     .eq("user_id", userId)
     .eq("project_id", projectId)
     .eq("status", "done")
@@ -89,8 +114,8 @@ export async function resolveAnalysisId(
     .order("started_at", { ascending: false, nullsFirst: false })
     .limit(1);
   if (error !== null) throw new Error(`analyses select failed: ${error.code ?? "unknown"}`);
-  const rows = z.array(z.object({ id: z.uuid() })).parse(data ?? []);
-  return rows[0]?.id ?? null;
+  const rows = z.array(resolvedRowSchema).parse(data ?? []);
+  return rows[0] ?? null;
 }
 
 const SEVERITY_RANK = { high: 3, medium: 2, low: 1 } as const;

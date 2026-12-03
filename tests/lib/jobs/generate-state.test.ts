@@ -11,6 +11,7 @@ describe("generateStateSchema", () => {
     expect(generateStateSchema.parse({})).toEqual({
       snippets: [],
       signals: [],
+      services: [],
       modelCalls: 0,
       lastProviderFailure: false,
       feedback: [],

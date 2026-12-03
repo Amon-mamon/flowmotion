@@ -22,6 +22,7 @@ import {
 import { CATALOG_VERSION, N8N_VERSION } from "@/lib/n8n-catalog/version";
 import { classifyPath } from "@/lib/security/path-policy";
 import { scan } from "@/lib/security/secret-scanner";
+import { detectServices, parseStoredSignals } from "@/lib/services/detect";
 import { assertExportSafe, ExportNotSafeError, validateWorkflow } from "@/lib/validator";
 import { signalSchema, type Signal } from "@/schemas/analysis";
 import type { JobErrorCode } from "@/schemas/api";
@@ -80,6 +81,17 @@ async function installationToken(ctx: GenerateStepContext): Promise<string> {
   const githubId = await ctx.deps.db.getInstallationGithubId(rowId, ctx.project.user_id);
   if (githubId === null) throw accessLost();
   return github(() => ctx.deps.github.mintToken(githubId));
+}
+
+/**
+ * Phase 3d (D-95): detected services over the analysis's FULL signal list
+ * (before the source-file filter), credential and provider only.
+ */
+export function servicesForPrompt(raw: readonly unknown[]): GenerateState["services"] {
+  return detectServices(parseStoredSignals(raw)).map((service) => ({
+    credential: service.credential,
+    provider: service.provider,
+  }));
 }
 
 /** Signals of the analysis whose file is one of the recommendation's source files (≤ 100). */
@@ -158,6 +170,7 @@ export async function stepContext(ctx: GenerateStepContext): Promise<GenerateOut
     state: {
       snippets,
       signals: filterSignals(analysis.signals, recommendation.source_files),
+      services: servicesForPrompt(analysis.signals),
       modelCalls: 0,
       lastProviderFailure: false,
       feedback: [],
@@ -172,6 +185,7 @@ function backToAi(state: GenerateState, feedback: readonly FeedbackEntry[]): Gen
   const next: GenerateState = {
     snippets: state.snippets,
     signals: state.signals,
+    services: state.services,
     modelCalls: state.modelCalls,
     lastProviderFailure: false,
     feedback: dedupeFeedback(feedback),
@@ -216,6 +230,7 @@ async function runGenerationCall(
   const built = buildGenerationPrompt({
     recommendation,
     signals: state.signals,
+    services: state.services,
     snippets: state.snippets,
     feedback: state.feedback,
   });
@@ -275,6 +290,7 @@ async function runGenerationCall(
     state: {
       snippets: state.snippets,
       signals: state.signals,
+      services: state.services,
       modelCalls: state.modelCalls,
       lastProviderFailure: false,
       feedback: [],

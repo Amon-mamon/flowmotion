@@ -3,11 +3,13 @@ import "server-only";
 import { z } from "zod";
 
 import { flowSize } from "@/lib/explain/size";
+import { parseStoredSignals } from "@/lib/services/detect";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { toIso, type NewestFlow } from "@/server/db-rows";
 import { ApiError } from "@/server/http";
 import { logServerInfo } from "@/server/log";
+import type { Signal } from "@/schemas/analysis";
 import { jobErrorCodeSchema } from "@/schemas/api";
 import { flowStatusSchema, type FlowSummary } from "@/schemas/flow";
 import { flowSpecSchema } from "@/schemas/flowspec";
@@ -259,6 +261,23 @@ export async function getRecommendationsForUser(
     .in("id", [...ids]);
   if (error !== null) failed("recommendations select", error);
   return z.array(generateRecommendationRowSchema).parse(data ?? []);
+}
+
+/**
+ * Phase 3d (D-94, D-96): the stored signals of one of the user's analyses
+ * (one select by id); unparsable items dropped, a missing row → [].
+ */
+export async function getAnalysisSignalsForUser(userId: string, analysisId: string): Promise<Signal[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("analyses")
+    .select("signals")
+    .eq("user_id", userId)
+    .eq("id", analysisId)
+    .maybeSingle();
+  if (error !== null) failed("analysis signals select", error);
+  if (data === null) return [];
+  return parseStoredSignals(z.object({ signals: z.unknown().optional() }).parse(data).signals);
 }
 
 export const generateAnalysisRowSchema = z.object({

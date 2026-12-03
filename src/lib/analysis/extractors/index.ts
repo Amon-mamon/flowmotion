@@ -1,5 +1,6 @@
 import { extractCiWorkflows } from "@/lib/analysis/extractors/ci-workflow";
 import { extractDbWrites } from "@/lib/analysis/extractors/db-write";
+import { extractDependencies } from "@/lib/analysis/extractors/dependency";
 import { extractEnvVars } from "@/lib/analysis/extractors/env-var";
 import { extractMessaging } from "@/lib/analysis/extractors/messaging";
 import { extractQueueConsumers } from "@/lib/analysis/extractors/queue-consumer";
@@ -24,6 +25,7 @@ export const EXTRACTORS: readonly Extractor[] = [
   extractDbWrites,
   extractCiWorkflows,
   extractEnvVars,
+  extractDependencies,
 ];
 
 export type { ExtractorFile } from "@/lib/analysis/extractors/util";

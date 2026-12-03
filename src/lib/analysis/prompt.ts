@@ -1,5 +1,7 @@
 import { ALLOWED_NODE_TYPES, CREDENTIAL_NAMES, isAllowedNodeType } from "@/lib/n8n-catalog/allowlist";
 import { scanModelText } from "@/lib/analysis/model-text";
+import { detectServices } from "@/lib/services/detect";
+import { DETECTED_SERVICES_BLOCK_MAX_CHARS, detectedServicesBlock } from "@/lib/services/prompt";
 import { SIGNAL_KINDS, type Signal } from "@/schemas/analysis";
 import {
   AUTOMATION_CATEGORIES,
@@ -89,6 +91,18 @@ export const CATEGORY_DESCRIPTIONS: Readonly<Record<AutomationCategory, string>>
 export const SIZE_RULE =
   "quick: 2-3 steps and one service; standard: 4-7 steps, two services, or one branch; advanced: 8 or more steps, three or more services, or two or more branches";
 
+/** Phase 3d (D-95, contract section 11 "Phase 3d" G4): the exact "prefer detected services" lines. */
+export const DETECTED_SERVICES_RULES = [
+  "<detected_services> lists the services this app already uses. Flow Motion found them in the code; the list is not repository text.",
+  "Prefer automations that need only the listed services and nodes without credentials. Every credential that is not listed makes the user set up a new service.",
+  "Do not use slack, discord, telegram, gmail, googleSheets, notion, or airtable unless its credential is listed, or unless no listed service and no node without credentials can do the job.",
+  "For email, use n8n-nodes-base.emailSend (credential SMTP) when SMTP is listed: it sends through the app's existing email provider. Use n8n-nodes-base.gmail only when Google is listed and SMTP is not.",
+  "When a message must reach the team and no chat service is listed, prefer email over a chat service.",
+  "To store or read the app's data, use n8n-nodes-base.postgres or n8n-nodes-base.supabase when listed, or n8n-nodes-base.httpRequest to call the app's own API.",
+  "If a recommendation still needs a service that is not listed, name that service in how_it_works.requirements.",
+  "required_credentials lists every credential that its node_types need.",
+] as const;
+
 const INSTRUCTIONS = [
   `Return a JSON array of at most ${MAX_DRAFTS} automation recommendations for this repository, most valuable first. Each item has exactly these fields:`,
   '{ "title": string (3..80 chars, plain text), "description": string (10..600 chars, plain text, one or two sentences),',
@@ -100,6 +114,7 @@ const INSTRUCTIONS = [
   '    "requirements": string[] (0..6 items, each 3..100 chars), "benefit": string (10..240 chars) } }',
   `Allowed node_types (use only these exact names): ${ALLOWED_NODE_TYPES.join(", ")}.`,
   `Allowed required_credentials: ${CREDENTIAL_NAMES.join(", ")}.`,
+  ...DETECTED_SERVICES_RULES,
   "category is exactly one of these ids:",
   ...AUTOMATION_CATEGORIES.map((id) => `- ${id}: ${CATEGORY_DESCRIPTIONS[id]}`),
   `size_estimate follows this rule: ${SIZE_RULE}.`,
@@ -112,7 +127,7 @@ const CLOSING = "Respond with the JSON array only.";
 
 /** Whitespace and invisible characters a model might skip inside a tag. */
 export const TAG_GAP = "[\\s\\u00AD\\u180E\\u200B-\\u200F\\u2060-\\u2064\\uFEFF]*";
-const CLOSING_FILE_TAGS = new RegExp(`<${TAG_GAP}\\/${TAG_GAP}(repo_file|signals)`, "gi");
+const CLOSING_FILE_TAGS = new RegExp(`<${TAG_GAP}\\/${TAG_GAP}(repo_file|signals|detected_services)`, "gi");
 
 /**
  * Escapes text placed inside a repo_file block (defence in depth behind the
@@ -172,7 +187,12 @@ export function signalsBlock(signals: readonly Signal[]): { block: string; inclu
   return { block: `<signals>\n[${parts.join(",")}]\n</signals>\n`, included: parts.length };
 }
 
-const FIXED_CHARS = analysisSystemPrompt(REPO_FILE_TAG_SIZING).length + INSTRUCTIONS.length + CLOSING.length + 4;
+const FIXED_CHARS =
+  analysisSystemPrompt(REPO_FILE_TAG_SIZING).length +
+  INSTRUCTIONS.length +
+  CLOSING.length +
+  DETECTED_SERVICES_BLOCK_MAX_CHARS +
+  5;
 
 /**
  * Character budget for repo_file blocks when the signals block takes its
@@ -205,6 +225,8 @@ export function buildAnalysisPrompt(
 ): BuiltPrompt {
   const system = analysisSystemPrompt(fileTag);
   const { block: signalsText } = signalsBlock(signals);
+  // D-95: detected over the full deduped signal list, before the signal-budget cut.
+  const servicesText = detectedServicesBlock(detectServices(signals));
   const budgetChars = ANALYSIS_TOKEN_BUDGET * 3 - FIXED_CHARS - signalsText.length;
   let used = 0;
   const blocks: string[] = [];
@@ -216,7 +238,7 @@ export function buildAnalysisPrompt(
     sentPaths.push(file.path);
     used += block.length;
   }
-  const prompt = `${INSTRUCTIONS}\n\n${signalsText}\n${blocks.join("")}\n${CLOSING}`;
+  const prompt = `${INSTRUCTIONS}\n\n${signalsText}\n${servicesText}\n${blocks.join("")}\n${CLOSING}`;
   return {
     system,
     fileTag,

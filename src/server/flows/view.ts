@@ -6,6 +6,8 @@ import { flowSize } from "@/lib/explain/size";
 import { normalizeEdges } from "@/lib/flowspec/graph";
 import { importVerified } from "@/lib/n8n-catalog/import-verified";
 import { nodeProfile } from "@/lib/n8n-catalog/profiles";
+import { computeReadiness } from "@/lib/services/readiness";
+import { buildSetupGuide } from "@/lib/setup-guides/build";
 import { toIso } from "@/server/db-rows";
 import { parseJobErrorCode, type FlowDetailRow, type FlowLinks } from "@/server/flows/data";
 import { logServerInfo } from "@/server/log";
@@ -21,6 +23,13 @@ import {
   type SetupChecklist,
 } from "@/schemas/flow";
 import { flowSpecSchema, type FlowSpec } from "@/schemas/flowspec";
+import {
+  serviceReadinessSchema,
+  setupGuideSchema,
+  type DetectedService,
+  type ServiceReadiness,
+  type SetupGuide,
+} from "@/schemas/services";
 
 /**
  * Builds the `FlowDetail` DTO for `GET /api/flows/:id` (contract section 6).
@@ -70,7 +79,40 @@ export function drawFlowSpec(spec: FlowSpec): Drawn | null {
   return { nodes, edges };
 }
 
-export function buildFlowDetail(row: FlowDetailRow, links: FlowLinks): FlowDetail {
+/**
+ * Phase 3d (D-94, D-96): readiness from `flow_spec.requiredCredentials` and
+ * the setup guide, both parsed with their schemas. Any failure (never
+ * expected) logs SETUP_GUIDE_UNREADABLE by id and returns both null; the rest
+ * of the page still works.
+ */
+function buildServicesView(
+  flowId: string,
+  spec: FlowSpec,
+  checklist: SetupChecklist,
+  explanation: FlowExplanation,
+  detected: readonly DetectedService[],
+): { readiness: ServiceReadiness | null; setupGuide: SetupGuide | null } {
+  try {
+    const readiness = serviceReadinessSchema.safeParse(
+      computeReadiness(
+        spec.requiredCredentials.map((credential) => credential.type),
+        detected,
+      ),
+    );
+    const guide = setupGuideSchema.safeParse(buildSetupGuide({ flowId, spec, checklist, explanation, detected }));
+    if (readiness.success && guide.success) return { readiness: readiness.data, setupGuide: guide.data };
+  } catch {
+    // Falls through to the logged fallback.
+  }
+  logServerInfo("flows.view", { flowId, code: "SETUP_GUIDE_UNREADABLE" });
+  return { readiness: null, setupGuide: null };
+}
+
+export function buildFlowDetail(
+  row: FlowDetailRow,
+  links: FlowLinks,
+  detected: readonly DetectedService[] = [],
+): FlowDetail {
   const parsedSpec = row.flow_spec === null ? null : flowSpecSchema.safeParse(row.flow_spec);
   const spec = parsedSpec?.success === true ? parsedSpec.data : null;
   let drawn: Drawn | null = null;
@@ -103,6 +145,10 @@ export function buildFlowDetail(row: FlowDetailRow, links: FlowLinks): FlowDetai
       explanation = null;
     }
   }
+  const services =
+    spec !== null && checklist !== null && explanation !== null
+      ? buildServicesView(row.id, spec, checklist, explanation, detected)
+      : { readiness: null, setupGuide: null };
   return {
     id: row.id,
     recommendationId: row.recommendation_id,
@@ -125,8 +171,7 @@ export function buildFlowDetail(row: FlowDetailRow, links: FlowLinks): FlowDetai
     category: links.category,
     size,
     explanation,
-    // TEMPORARY (Phase 3d B1): null until B6 builds readiness and the setup guide.
-    readiness: null,
-    setupGuide: null,
+    readiness: services.readiness,
+    setupGuide: services.setupGuide,
   };
 }

@@ -14,6 +14,7 @@ import {
 import type { JobErrorCode } from "@/schemas/api";
 import { jsonValueSchema, setupChecklistSchema, type FlowStatus, type JsonValue, type SetupChecklist } from "@/schemas/flow";
 import { flowSpecSchema, type FlowSpec } from "@/schemas/flowspec";
+import { credentialNameSchema, serviceProviderSchema } from "@/schemas/services";
 import {
   MAX_DRAFTS,
   recommendationDraftSchema,
@@ -116,6 +117,8 @@ export const GENERATE_MAX_SIGNALS = 100;
 /** Hard cost cap: at most 3 model calls are started per flow (D-40). */
 export const GENERATE_MAX_MODEL_CALLS = 3;
 export const GENERATE_MAX_FEEDBACK = 20;
+/** Phase 3d: at most one entry per catalog credential. */
+export const GENERATE_MAX_SERVICES = 10;
 
 /**
  * Feedback rule ids, all produced by our code (never model text): FlowSpec
@@ -160,6 +163,15 @@ export const generateStateSchema = z.strictObject({
     })
     .default([]),
   signals: z.array(signalSchema).max(GENERATE_MAX_SIGNALS).default([]),
+  /**
+   * Phase 3d (D-95): detectServices over the analysis's full signal list,
+   * credential and provider only (fixed words). Default so jobs queued before
+   * 3d still parse.
+   */
+  services: z
+    .array(z.strictObject({ credential: credentialNameSchema, provider: serviceProviderSchema.nullable() }))
+    .max(GENERATE_MAX_SERVICES)
+    .default([]),
   modelCalls: z.number().int().min(0).max(GENERATE_MAX_MODEL_CALLS).default(0),
   /** The last started call ended in a provider failure (or never answered). */
   lastProviderFailure: z.boolean().default(false),

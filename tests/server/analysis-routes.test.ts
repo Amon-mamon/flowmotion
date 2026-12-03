@@ -372,6 +372,26 @@ describe("GET /api/analyses/:id", () => {
     expect(m.pollKick).not.toHaveBeenCalled();
   });
 
+  it("Phase 3d: detectedServices derived from the stored signals at read time ([] when nothing matches)", async () => {
+    const plain = analysisSchema.parse((await body(await getAnalysis(request("GET", `/api/analyses/${ANALYSIS_1}`), ctx(ANALYSIS_1)))).data);
+    expect(plain.detectedServices).toEqual([]);
+    state.tables.analyses = [
+      analysisRow({
+        signals: [
+          { kind: "dependency", filePath: "package.json", line: null, label: "resend" },
+          { kind: "env_var", filePath: ".env.example", line: 3, label: "SUPABASE_URL" },
+          { kind: "db_write", filePath: "src/db.ts", line: 4, label: "orders" },
+        ],
+      }),
+    ];
+    const dto = analysisSchema.parse((await body(await getAnalysis(request("GET", `/api/analyses/${ANALYSIS_1}`), ctx(ANALYSIS_1)))).data);
+    expect(dto.detectedServices).toEqual([
+      { credential: "SMTP", provider: "resend", pasteReady: true, evidence: ["resend"] },
+      { credential: "Postgres", provider: "supabase", pasteReady: true, evidence: ["SUPABASE_URL"] },
+      { credential: "Supabase", provider: null, pasteReady: true, evidence: ["SUPABASE_URL"] },
+    ]);
+  });
+
   it("never selects jobs.state", async () => {
     await getAnalysis(request("GET", `/api/analyses/${ANALYSIS_1}`), ctx(ANALYSIS_1));
     expect(state.selects.some((s) => s.table === "jobs")).toBe(false);
