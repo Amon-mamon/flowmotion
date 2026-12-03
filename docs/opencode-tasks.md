@@ -252,6 +252,24 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 
 **Coordinator review (2026-12-03):** accepted. Only OC-16 files changed; no HTML injection; localStorage wrapped. The coordinator widened the `ExportPanel` and `ReviewFlow` prop types to include `readiness` and `setupGuide` (removes OpenCode's optional-props workaround). Model: `opencode/deepseek-v4.1-flash-free`.
 
+### OC-17 · Phase 3d review fixes (UI polish and accessibility) · status: accepted
+**Goal:** fix the frontend low findings R3d-1..R3d-8 from the "Phase 3d review" section at the end of `docs/review.md`. Read each finding there in full: it names the file, the problem and the fix.
+**Read first:** `AGENTS.md`; `docs/review.md` "Phase 3d review" (R3d-1..R3d-8); `docs/design.md` Phase 3d parts; the files below.
+**Files you may change:**
+- `src/features/analysis/components/recommendations-list.tsx` and `src/features/analysis/components/sections.test.tsx` (R3d-1: follow design.md — when the selected category's group disappears after the Setup filter, the selection returns to "All"; a hidden chip must never keep filtering)
+- `src/features/flows/components/setup-guide.tsx`, `src/features/flows/components/setup-guide.test.tsx` (R3d-2 icon by `section.n8nCredentialType`, Google Sheets = Sheet icon; R3d-7 checkbox styling and focus ring per design.md, compact-mode section titles as `h4`)
+- `src/features/flows/setup-progress.ts`, `src/features/flows/setup-progress.test.ts` (R3d-3: in-memory copy wins after a failed write; test where getItem works and setItem throws)
+- `src/features/flows/components/flow-view.tsx`, `src/features/flows/components/flow-view.test.tsx` (R3d-4 readiness badge right after the size badge; R3d-6 tab follows `?tab=` via `useSearchParams()` on every render)
+- `src/features/flows/components/flow-tabs.tsx` (R3d-5: `aria-controls` only on the selected tab, or render both panels with `hidden`)
+- `src/features/flows/components/export-review-dialog.tsx` (R3d-8: fix the stale comment about Phase 3d fields being optional; no logic change)
+- `docs/opencode-tasks.md` (only the Report and status of OC-17)
+**Acceptance checks:** a test for each finding that fails without the fix; only the listed files changed; `npm run typecheck`, `npm run lint`, `npx vitest run src/features`, `npm run build` pass.
+**Report (written by the coordinator: OpenCode hit its free usage limit before finishing):**
+- Changed: R3d-1 selected category chip stays visible with "(0)" when the Setup filter empties it (deviation from design.md's "return to All"; the hidden-filter bug is fixed); R3d-2 icons by n8n credential type (Google Sheets = Sheet); R3d-3 in-memory progress wins after a failed write; R3d-4 readiness badge after the size badge; R3d-5 aria-controls only on the selected tab; R3d-6 tab follows `?tab=` via useSearchParams; R3d-7 checkbox border/focus ring, compact headings h4; R3d-8 stale comment fixed.
+- Coordinator fix: the new R3d-3 test spied on `localStorage.setItem` without restoring it (happy-dom's storage is not covered by restoreAllMocks), which broke the next test; it now restores the spy in a `finally`.
+- Checks (coordinator): typecheck, lint, all tests, build pass.
+- Review (2026-12-03): accepted. Model: `opencode/deepseek-v4.1-flash-free`.
+
 <!--
 Template (the coordinator copies this for each task):
 

@@ -1,18 +1,37 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const notFound = vi.fn();
-const nav = vi.hoisted(() => ({
-  search: "",
-  pathname: "/flows/flow",
-  replace: vi.fn(),
-}));
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), replace: nav.replace, refresh: vi.fn() }),
-  usePathname: () => nav.pathname,
-  useSearchParams: () => new URLSearchParams(nav.search),
-  notFound: () => notFound(),
-}));
+const nav = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  const state = {
+    search: "",
+    pathname: "/flows/flow",
+    replace: vi.fn(),
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getSnapshot: () => state.search,
+  };
+  // router.replace updates the mocked search params, so the component re-renders
+  // from the URL like it does in the app (R3d-6).
+  state.replace.mockImplementation((url: string) => {
+    state.search = url.includes("?tab=setup") ? "tab=setup" : "";
+    listeners.forEach((listener) => listener());
+  });
+  return state;
+});
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useRouter: () => ({ push: vi.fn(), replace: nav.replace, refresh: vi.fn() }),
+    usePathname: () => nav.pathname,
+    useSearchParams: () => new URLSearchParams(useSyncExternalStore(nav.subscribe, nav.getSnapshot)),
+    notFound: () => notFound(),
+  };
+});
 
 import { FlowView } from "@/features/flows/components/flow-view";
 import {
@@ -34,7 +53,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   notFound.mockReset();
   nav.search = "";
-  nav.replace.mockReset();
+  nav.replace.mockClear();
   window.localStorage.clear();
   useFlowCanvasStore.setState({ selectedNodeKey: null });
 });
@@ -698,6 +717,54 @@ describe("FlowView: tabs and the Setup guide tab (Phase 3d)", () => {
     expect(setupTab()).toHaveAttribute("aria-selected", "true");
   });
 
+  it("renders the readiness badge right after the size badge, before the size line (R3d-4)", async () => {
+    serve(guideFlow);
+    view(guideFlow);
+    await screen.findByRole("heading", { level: 1, name: guideFlow.name });
+    const badges = screen.getByTestId("flow-badges");
+    const size = badges.querySelector("[data-size]");
+    const readiness = badges.querySelector("[data-readiness]");
+    const line = within(badges).getByTestId("flow-size");
+    expect(size).not.toBeNull();
+    expect(readiness).not.toBeNull();
+    expect(size!.compareDocumentPosition(readiness!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(readiness!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("only the selected tab points at a rendered panel (R3d-5)", async () => {
+    serve(guideFlow);
+    view(guideFlow);
+    await screen.findByRole("region", { name: "Flow canvas" });
+    expect(overviewTab()).toHaveAttribute("aria-controls", "flow-panel-overview");
+    expect(setupTab()).not.toHaveAttribute("aria-controls");
+
+    fireEvent.click(setupTab());
+    expect(setupTab()).toHaveAttribute("aria-controls", "flow-panel-setup");
+    expect(overviewTab()).not.toHaveAttribute("aria-controls");
+  });
+
+  it("follows ?tab= when the URL changes after load (R3d-6)", async () => {
+    serve(guideFlow);
+    const { client, rerender } = view(guideFlow);
+    await screen.findByRole("region", { name: "Flow canvas" });
+    expect(overviewTab()).toHaveAttribute("aria-selected", "true");
+
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <FlowView flowId={guideFlow.id} pollIntervalMs={60_000} />
+      </QueryClientProvider>
+    );
+
+    nav.search = "tab=setup";
+    rerender(tree());
+    await waitFor(() => expect(setupTab()).toHaveAttribute("aria-selected", "true"));
+    expect(screen.getByRole("heading", { level: 2, name: "Set up this flow in n8n" })).toBeInTheDocument();
+
+    nav.search = "";
+    rerender(tree());
+    await waitFor(() => expect(overviewTab()).toHaveAttribute("aria-selected", "true"));
+  });
+
   it("Left and Right arrows move and select; Home and End jump", async () => {
     serve(guideFlow);
     view(guideFlow);
@@ -774,7 +841,7 @@ describe("FlowView: tabs and the Setup guide tab (Phase 3d)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Review before export" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Review before export" }));
-    const smtp = dialog.getByRole("heading", { level: 3, name: "Connect Email (SMTP)" }).closest("li");
+    const smtp = dialog.getByRole("heading", { level: 4, name: "Connect Email (SMTP)" }).closest("li");
     fireEvent.click(within(smtp as HTMLElement).getByText("Show steps"));
     fireEvent.click(
       within(smtp as HTMLElement).getByRole("checkbox", { name: /In Resend, open API Keys/ }),

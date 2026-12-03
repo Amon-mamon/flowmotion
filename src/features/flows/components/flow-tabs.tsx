@@ -86,7 +86,7 @@ export function FlowTabs({
             role="tab"
             id={`flow-tab-${tab}`}
             aria-selected={selected}
-            aria-controls={`flow-panel-${tab}`}
+            aria-controls={selected ? `flow-panel-${tab}` : undefined}
             aria-label={tab === "setup" && setupCount !== null ? setupTabAriaLabel(setupCount.done, setupCount.total) : undefined}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab)}

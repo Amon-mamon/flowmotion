@@ -21,9 +21,9 @@ import type { FlowDetail } from "@/features/flows/schemas";
 import { useSetupProgress } from "@/features/flows/setup-progress";
 
 /**
- * The export panel passes the full flow at runtime; its own prop type only
- * names the fields it renders, so the Phase 3d fields are optional here and
- * fall back to "no guide".
+ * The fields this dialog reads from the flow. `flow-view.tsx` passes the full
+ * `FlowDetail`; the Phase 3d fields (`readiness`, `setupGuide`) are required,
+ * and a null `setupGuide` falls back to "no guide".
  */
 type ReviewFlow = Pick<FlowDetail, "id" | "explanation" | "importVerified" | "n8nVersion" | "readiness" | "setupGuide">;
 

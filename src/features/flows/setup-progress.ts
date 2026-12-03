@@ -51,11 +51,18 @@ function parseStored(raw: string): string[] | null {
 export function readSetupProgress(key: string, knownIds: readonly string[]): string[] {
   const known = new Set(knownIds);
   let ids: string[] = [];
-  try {
-    const raw = window.localStorage.getItem(key);
-    ids = raw === null ? (memory.get(key) ?? []) : (parseStored(raw) ?? []);
-  } catch {
-    ids = memory.get(key) ?? [];
+  // R3d-3: the in-page copy wins when present. If setItem failed but getItem
+  // still returns the old stored value, reading storage first would undo a tick.
+  const inMemory = memory.get(key);
+  if (inMemory !== undefined) {
+    ids = inMemory;
+  } else {
+    try {
+      const raw = window.localStorage.getItem(key);
+      ids = raw === null ? [] : (parseStored(raw) ?? []);
+    } catch {
+      ids = [];
+    }
   }
   return ids.filter((id) => known.has(id));
 }

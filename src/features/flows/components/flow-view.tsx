@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftIcon, CheckIcon, XCircleIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound, usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { ErrorState } from "@/components/shared/error-state";
 import { Badge } from "@/components/ui/badge";
@@ -92,15 +92,13 @@ function FlowHeader({ flow }: { flow: FlowDetail }) {
       <h1 className="text-2xl font-semibold tracking-tight break-words sm:text-3xl">{flow.name}</h1>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="flow-badges">
         <CategoryBadge category={flow.category} />
-        {flow.size !== null ? (
-          <>
-            <SizeBadge size={flow.size.level} />
-            <p className="text-sm text-muted-foreground" data-testid="flow-size">
-              {sizeLine(flow.size)}
-            </p>
-          </>
-        ) : null}
+        {flow.size !== null ? <SizeBadge size={flow.size.level} /> : null}
         {flow.readiness !== null ? <ReadinessBadge level={flow.readiness.level} /> : null}
+        {flow.size !== null ? (
+          <p className="text-sm text-muted-foreground" data-testid="flow-size">
+            {sizeLine(flow.size)}
+          </p>
+        ) : null}
       </div>
       {flow.readiness !== null ? (
         <p className="text-sm text-muted-foreground" data-testid="flow-readiness">
@@ -175,12 +173,13 @@ function ReadyState({ flow }: { flow: FlowDetail }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const [tab, setTab] = useState<FlowTab>(() => (searchParams.get("tab") === "setup" ? "setup" : "overview"));
+  // R3d-6: the URL is the source of truth on every render, so browser
+  // back/forward and links that change ?tab= keep the tab in sync.
+  const tab: FlowTab = searchParams.get("tab") === "setup" ? "setup" : "overview";
   const progress = useSetupProgress(flow.id, flow.setupGuide);
 
   // Selecting "Setup guide" sets ?tab=setup with router.replace and no scroll.
   const selectTab = (next: FlowTab) => {
-    setTab(next);
     router.replace(next === "setup" ? `${pathname}?tab=setup` : pathname, { scroll: false });
   };
 

@@ -75,6 +75,23 @@ describe("setup progress storage (contract G5, D-97)", () => {
     expect(readSetupProgress(key, ids)).toEqual([]);
   });
 
+  it("a tick survives when only setItem throws and getItem still returns the old value (R3d-3)", () => {
+    writeSetupProgress(key, [ids[0]!]);
+    // happy-dom's localStorage does not route through Storage.prototype, so spy on
+    // the instance and restore it here (restoreAllMocks does not undo it reliably).
+    const setItem = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+      throw new Error("quota exceeded");
+    });
+    try {
+      writeSetupProgress(key, [ids[0]!, ids[1]!]);
+      // Storage still holds the old value, but the in-page copy wins.
+      expect(window.localStorage.getItem(key)).toBe(JSON.stringify([ids[0]]));
+      expect(readSetupProgress(key, ids)).toEqual([ids[0], ids[1]]);
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
   it("the hook ticks steps, persists the exact key and value, and reloads them", () => {
     const { result, unmount } = renderHook(() => useSetupProgress("flow-b", scheduleSetupGuide));
     expect(result.current.doneCount).toBe(0);

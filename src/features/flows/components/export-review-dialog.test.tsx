@@ -236,7 +236,7 @@ describe("ExportReviewDialog (design.md Phase 3c, D-76)", () => {
 
   it("ticking a step in the compact guide never enables Download", () => {
     const dialog = open(guideFlow);
-    const smtp = dialog.getByRole("heading", { level: 3, name: "Connect Email (SMTP)" }).closest("li");
+    const smtp = dialog.getByRole("heading", { level: 4, name: "Connect Email (SMTP)" }).closest("li");
     expect(smtp).not.toBeNull();
     fireEvent.click(within(smtp as HTMLElement).getByText("Show steps"));
     fireEvent.click(

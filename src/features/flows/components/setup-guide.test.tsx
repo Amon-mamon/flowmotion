@@ -207,7 +207,9 @@ describe("SetupGuide (design.md Phase 3d, D-96, D-97)", () => {
 
     expect(screen.queryByRole("heading", { level: 2, name: "Set up this flow in n8n" })).not.toBeInTheDocument();
     expect(screen.getByText("0 of 22 steps done")).toBeInTheDocument();
-    const smtp = show(screen.getByRole("heading", { level: 3, name: "Connect Email (SMTP)" }));
+    // Compact mode sits under the dialog's H3, so section titles are H4 (R3d-7).
+    expect(screen.queryByRole("heading", { level: 3 })).not.toBeInTheDocument();
+    const smtp = show(screen.getByRole("heading", { level: 4, name: "Connect Email (SMTP)" }));
     expect(within(smtp).getByText("Show steps")).toHaveAttribute("aria-expanded", "false");
     expect(smtp.textContent).not.toContain("Your app already uses Email (SMTP)");
     expect(smtp.textContent).not.toContain("Found in your code:");
@@ -217,9 +219,24 @@ describe("SetupGuide (design.md Phase 3d, D-96, D-97)", () => {
     expect(onOpenFullGuide).toHaveBeenCalledTimes(1);
   });
 
+  it("uses the credential type icon, so Google Sheets shows the sheet icon (R3d-2)", () => {
+    renderWithQuery(<Harness guide={readySetupGuide} />);
+    const sheets = show(screen.getByRole("heading", { level: 3, name: "Connect Google Sheets" }));
+    expect(sheets.querySelector(".lucide-sheet")).not.toBeNull();
+    expect(sheets.querySelector(".lucide-mail")).toBeNull();
+  });
+
+  it("styles the step checkbox per design.md, with a visible accent focus ring (R3d-7)", () => {
+    renderWithQuery(<Harness />);
+    const box = screen.getByRole("checkbox", { name: /Download the file with Review before export/ });
+    expect(box).toHaveClass("size-5", "rounded", "border", "border-border-hover", "accent-primary");
+    expect(box.className).toContain("focus-visible:outline-2");
+    expect(box.className).toContain("focus-visible:outline-primary");
+  });
+
   it("compact mode still ticks steps and shares the progress", async () => {
     renderWithQuery(<Harness mode="compact" />);
-    const activate = show(screen.getByRole("heading", { level: 3, name: "Test it and turn it on" }));
+    const activate = show(screen.getByRole("heading", { level: 4, name: "Test it and turn it on" }));
     fireEvent.click(within(activate).getByText("Show steps"));
     fireEvent.click(screen.getByRole("checkbox", { name: /Click Execute workflow/ }));
     expect(screen.getByText("1 of 5 steps done")).toBeInTheDocument();

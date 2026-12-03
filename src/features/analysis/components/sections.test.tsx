@@ -593,6 +593,23 @@ describe("RecommendationsList Phase 3d: readiness and setup filter", () => {
     expect(document.querySelectorAll("[data-recommendation]")).toHaveLength(6);
   });
 
+  it("keeps the selected category chip visible with (0) while the Setup filter hides it (R3d-1)", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reports and summaries (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Needs setup (3)" }));
+
+    const chip = screen.getByRole("button", { name: "Reports and summaries (0)" });
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("No recommendations match these filters.")).toBeInTheDocument();
+    expect(categoryChips().map((button) => button.textContent)).toEqual([
+      "All (3)",
+      "Reminders (1)",
+      "Notifications and alerts (1)",
+      "Reports and summaries (0)",
+      "Monitoring and errors (1)",
+    ]);
+  });
+
   it("ready cards come first inside a group, otherwise API order (stable)", () => {
     const needs = { ...doneRecommendations[0]!, category: "notifications" as const };
     const ready = { ...doneRecommendations[1]!, category: "notifications" as const };

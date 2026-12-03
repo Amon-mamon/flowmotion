@@ -186,6 +186,14 @@ export function RecommendationsList({
   const shown = effective === "all" ? groups : groups.filter((group) => group.category === effective);
   const hasSize = recommendations.some((rec) => rec.sizeEstimate !== null);
 
+  // R3d-1: keep the selected category chip visible with "(0)" while the Setup
+  // filter hides its cards, so an active filter is never invisible.
+  const categoryChips = AUTOMATION_CATEGORIES.flatMap((category: AutomationCategory) => {
+    const group = groups.find((entry) => entry.category === category);
+    if (group !== undefined) return [{ category, count: group.recommendations.length }];
+    return category === effective ? [{ category, count: 0 }] : [];
+  });
+
   const setupChips: { key: SetupSelection; label: string; count: number }[] = [
     { key: "any", label: COPY.setupFilterAny, count: recommendations.length },
     ...(readyCount > 0 ? [{ key: "ready" as const, label: READINESS_LABEL.ready, count: readyCount }] : []),
@@ -203,10 +211,7 @@ export function RecommendationsList({
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <CategoryFilter
-          categories={groups.map((group) => ({
-            category: group.category,
-            count: group.recommendations.length,
-          }))}
+          categories={categoryChips}
           selected={effective}
           onSelect={setSelected}
         />

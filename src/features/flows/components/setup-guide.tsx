@@ -3,12 +3,22 @@
 import {
   CheckIcon,
   ChevronDownIcon,
+  CircleDotIcon,
   ClockIcon,
   CopyIcon,
+  DatabaseIcon,
+  DatabaseZapIcon,
   DownloadIcon,
   ExternalLinkIcon,
   GlobeIcon,
+  HashIcon,
+  MailIcon,
+  MessagesSquareIcon,
+  NotebookTextIcon,
   PowerIcon,
+  SendIcon,
+  SheetIcon,
+  Table2Icon,
   TextCursorInputIcon,
   WebhookIcon,
   type LucideIcon,
@@ -52,8 +62,27 @@ const SECTION_ICON: Readonly<Record<Exclude<SetupGuideSectionKind, "credential">
   activate: PowerIcon,
 };
 
+/** Icons by n8n credential type, from `node-catalog.md` "Setup guides" (R3d-2). */
+const CREDENTIAL_ICON: Readonly<Record<string, LucideIcon>> = {
+  smtp: MailIcon,
+  gmailOAuth2: MailIcon,
+  googleSheetsOAuth2Api: SheetIcon,
+  slackApi: HashIcon,
+  discordWebhookApi: MessagesSquareIcon,
+  telegramApi: SendIcon,
+  notionApi: NotebookTextIcon,
+  airtableTokenApi: Table2Icon,
+  githubApi: CircleDotIcon,
+  postgres: DatabaseIcon,
+  supabaseApi: DatabaseZapIcon,
+};
+
 function sectionIcon(section: SetupGuideSection): LucideIcon {
-  if (section.kind === "credential" && section.service !== null) return SERVICE_ICON[section.service];
+  if (section.kind === "credential") {
+    const byType = section.n8nCredentialType === null ? undefined : CREDENTIAL_ICON[section.n8nCredentialType];
+    if (byType !== undefined) return byType;
+    if (section.service !== null) return SERVICE_ICON[section.service];
+  }
   return SECTION_ICON[section.kind === "credential" ? "import" : section.kind];
 }
 
@@ -193,7 +222,7 @@ function StepList({ section, progress }: { section: SetupGuideSection; progress:
                 type="checkbox"
                 checked={done}
                 onChange={() => progress.toggle(step.id)}
-                className="mt-0.5 size-5 shrink-0 rounded accent-primary"
+                className="mt-0.5 size-5 shrink-0 rounded border border-border-hover accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               />
               <span className={cn("break-words", done ? "text-muted-foreground" : "text-foreground")}>
                 {step.text}
@@ -236,6 +265,8 @@ function SectionCard({
   const complete = done === section.steps.length;
   const panelId = `setup-section-${index}-steps`;
   const usedBy = setupUsedByText(section.usedBy);
+  // Compact mode sits under the dialog's own H3, so its section titles are H4 (R3d-7).
+  const Heading = mode === "full" ? "h3" : "h4";
 
   return (
     <li className="relative rounded-xl border border-border bg-card">
@@ -259,7 +290,7 @@ function SectionCard({
               createElement(sectionIcon(section), { className: "size-4" })
             )}
           </span>
-          <h3 className="text-base font-medium break-words">{section.title}</h3>
+          <Heading className="text-base font-medium break-words">{section.title}</Heading>
           {section.status !== null ? <StatusChip status={section.status} /> : null}
           <div className="ml-auto flex items-center gap-2">
             <span className="text-xs text-muted-foreground tabular-nums">
