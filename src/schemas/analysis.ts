@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { isoDateTimeSchema, jobErrorCodeSchema, uuidSchema } from "@/schemas/api";
+import { detectedServicesSchema } from "@/schemas/services";
 
 /**
  * Analysis DTOs (docs/contract.md section 6, Phase 2). Runtime-neutral:
@@ -53,6 +54,8 @@ export const SIGNAL_KINDS = [
   "db_write",
   "ci_workflow",
   "env_var",
+  /** Phase 3d (D-93), last: a package.json dependency name from SERVICE_PACKAGES. */
+  "dependency",
 ] as const;
 export const signalKindSchema = z.enum(SIGNAL_KINDS);
 export type SignalKind = z.infer<typeof signalKindSchema>;
@@ -92,6 +95,8 @@ export const analysisSchema = z.object({
   errorCode: jobErrorCodeSchema.nullable(),
   startedAt: isoDateTimeSchema.nullable(),
   finishedAt: isoDateTimeSchema.nullable(),
+  /** Phase 3d (D-93): detectServices(signals) at read time; [] while signals are []. */
+  detectedServices: detectedServicesSchema,
 });
 export type Analysis = z.infer<typeof analysisSchema>;
 

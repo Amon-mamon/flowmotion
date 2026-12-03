@@ -66,6 +66,8 @@ function analysis(overrides: Partial<Analysis> & { status: AnalysisStatus; n: nu
     errorCode: null,
     startedAt: "2026-11-12T09:00:00.000Z",
     finishedAt: null,
+    // Phase 3d (backend item B1): default; OC-15 enriches these.
+    detectedServices: [],
     ...rest,
   });
 }
@@ -255,6 +257,8 @@ function recommendation(
     category: "other",
     sizeEstimate: null,
     howItWorks: null,
+    // Phase 3d (backend item B1): default; OC-15 enriches these.
+    readiness: { level: "ready", usesExisting: [], extraSetup: [], newServices: [] },
     ...rest,
   });
 }

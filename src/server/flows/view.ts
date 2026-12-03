@@ -125,5 +125,8 @@ export function buildFlowDetail(row: FlowDetailRow, links: FlowLinks): FlowDetai
     category: links.category,
     size,
     explanation,
+    // TEMPORARY (Phase 3d B1): null until B6 builds readiness and the setup guide.
+    readiness: null,
+    setupGuide: null,
   };
 }

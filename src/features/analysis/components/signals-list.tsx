@@ -7,6 +7,7 @@ import {
   KeyRoundIcon,
   ListOrderedIcon,
   MessageSquareIcon,
+  PackageIcon,
   RadarIcon,
   RouteIcon,
   WebhookIcon,
@@ -30,6 +31,7 @@ const SIGNAL_ICON: Readonly<Record<Signal["kind"], LucideIcon>> = {
   db_write: DatabaseIcon,
   ci_workflow: GitBranchIcon,
   env_var: KeyRoundIcon,
+  dependency: PackageIcon,
 };
 
 function SignalRow({ kind, group }: { kind: Signal["kind"]; group: Signal[] }) {

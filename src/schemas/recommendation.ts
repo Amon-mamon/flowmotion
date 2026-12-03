@@ -1,12 +1,9 @@
 import { z } from "zod";
 
-import {
-  CREDENTIAL_NAMES,
-  isAllowedNodeType,
-  type AllowedNodeType,
-} from "@/lib/n8n-catalog/allowlist";
+import { isAllowedNodeType, type AllowedNodeType } from "@/lib/n8n-catalog/allowlist";
 import { containsSchemeSeparator } from "@/lib/flowspec/expression";
 import { uuidSchema } from "@/schemas/api";
+import { credentialNameSchema, serviceReadinessSchema } from "@/schemas/services";
 
 /**
  * Recommendation schemas (docs/contract.md sections 6 and 7). Runtime-neutral.
@@ -26,7 +23,8 @@ export const allowedNodeTypeSchema = z.custom<AllowedNodeType>(
   { message: "Unknown node type" },
 );
 
-export const credentialNameSchema = z.enum(CREDENTIAL_NAMES);
+/** Re-exported from src/schemas/services.ts (Phase 3d, D-92). */
+export { credentialNameSchema };
 
 /** Free text from the model: plain text only, no control characters. */
 const plainText = (min: number, max: number) =>
@@ -157,6 +155,8 @@ export const recommendationSchema = z.object({
   sizeEstimate: automationSizeSchema.nullable(),
   /** Phase 3c: null for older rows or when the draft's value was dropped. */
   howItWorks: howItWorksSchema.nullable(),
+  /** Phase 3d (D-94): computed by code at read time; always present, also on older rows. */
+  readiness: serviceReadinessSchema,
 });
 export type Recommendation = z.infer<typeof recommendationSchema>;
 

@@ -211,6 +211,8 @@ export function toAnalysisDto(row: AnalysisRow): Analysis {
     errorCode: errorCode.success ? errorCode.data : null,
     startedAt: row.started_at === null ? null : toIso(row.started_at),
     finishedAt: row.finished_at === null ? null : toIso(row.finished_at),
+    // TEMPORARY (Phase 3d B1): safe default until B6 computes detectServices(signals).
+    detectedServices: [],
   };
 }
 
@@ -302,5 +304,8 @@ export function toRecommendationDto(row: RecommendationRow, newest?: NewestFlow)
     category: automationCategorySchema.catch("other").parse(row.category ?? "other"),
     sizeEstimate: automationSizeSchema.nullable().catch(null).parse(row.size_estimate ?? null),
     howItWorks: howItWorksSchema.nullable().catch(null).parse(row.how_it_works ?? null),
+    // TEMPORARY (Phase 3d B1): safe default until B6 computes readiness from node_types,
+    // required_credentials and the analysis's signals.
+    readiness: { level: "ready", usesExisting: [], extraSetup: [], newServices: [] },
   };
 }

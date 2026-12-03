@@ -125,6 +125,7 @@ export const SIGNAL_HEADING: Readonly<Record<SignalKind, string>> = {
   db_write: "Database writes",
   ci_workflow: "CI workflows",
   env_var: "Environment variables",
+  dependency: "Service libraries",
 };
 
 /** Why each signal kind matters for automation (owner feedback 2026-12-01). */
@@ -137,6 +138,7 @@ export const SIGNAL_HINT: Readonly<Record<SignalKind, string>> = {
   db_write: "Data changes that can trigger alerts, syncs or reports.",
   ci_workflow: "Build and deploy pipelines worth monitoring.",
   env_var: "Settings your flows may need. Names only, never values.",
+  dependency: "Libraries for outside services, read from package.json. Names only.",
 };
 
 /** exact (design.md): skipped-file reason labels, in display order. */

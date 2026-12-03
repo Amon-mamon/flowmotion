@@ -158,6 +158,7 @@ describe("Recommendation DTO Phase 3c fields (contract section 6)", () => {
     rationale: "Orders have a paid flag and an email.",
     estimatedTokens: 0,
     status: "new",
+    readiness: { level: "ready", usesExisting: [], extraSetup: [], newServices: [] },
     flowId: null,
     category: "reminders",
     sizeEstimate: "quick",

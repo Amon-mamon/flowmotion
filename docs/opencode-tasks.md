@@ -224,6 +224,18 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 - Checks (coordinator): typecheck, lint, 2294 tests passed (92 skipped), `next build` pass.
 - Coordinator review (2026-12-01): accepted. Model: `opencode/deepseek-v4.1-flash-free`.
 
+### OC-15 · Phase 3d: services found and readiness on the analysis page · status: assigned
+**Goal:** the analysis page shows which services the app already uses, and every recommendation shows a "Ready" or "Needs setup" badge with a one-line reason; ready cards first, with the Setup filter chips.
+**Read first:** `AGENTS.md`; `docs/contract.md` section 11 "Phase 3d", the **OC-15** item (read every line: exact files, copy and tests); section 6 Phase 3d DTOs; `docs/design.md` Phase 3d parts; `src/schemas/services.ts` and `src/schemas/recommendation.ts` (import types from there, never redefine them).
+**Files you may change:** exactly the "Files you may change" list of OC-15 in the contract, plus `docs/opencode-tasks.md` (only the Report and status of OC-15).
+**Do:** everything the contract's OC-15 item says, literally, with the exact copy from `design.md`. All API text renders as React text only.
+**Acceptance checks:** every test the contract names for OC-15 exists and passes; only the listed files changed; `npm run typecheck`, `npm run lint`, `npx vitest run`, `npm run build` pass.
+**Report (OpenCode fills in):**
+- Changed:
+- Files touched:
+- Checks:
+- Questions:
+
 <!--
 Template (the coordinator copies this for each task):
 

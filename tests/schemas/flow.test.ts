@@ -69,6 +69,8 @@ const detail: FlowDetail = {
     },
     needs: [{ kind: "credential", label: "Slack", detail: "A Slack account connected in n8n." }],
   },
+  readiness: null,
+  setupGuide: null,
 };
 
 describe("flow DTO schemas (contract section 6)", () => {

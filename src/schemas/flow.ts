@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { isoDateTimeSchema, jobErrorCodeSchema, uuidSchema } from "@/schemas/api";
 import { automationCategorySchema, automationSizeSchema } from "@/schemas/recommendation";
+import { serviceReadinessSchema, setupGuideSchema } from "@/schemas/services";
 
 /**
  * Flow DTOs (docs/contract.md section 6, Phase 3a). Runtime-neutral: shared by
@@ -193,6 +194,10 @@ export const flowDetailSchema = z.object({
   size: flowSizeInfoSchema.nullable(),
   /** Phase 3c: null exactly when checklist is null. */
   explanation: flowExplanationSchema.nullable(),
+  /** Phase 3d (D-94): null when checklist is null, or (logged) when building fails. */
+  readiness: serviceReadinessSchema.nullable(),
+  /** Phase 3d (D-96): null when checklist is null, or (logged) when building fails. */
+  setupGuide: setupGuideSchema.nullable(),
 });
 export type FlowDetail = z.infer<typeof flowDetailSchema>;
 

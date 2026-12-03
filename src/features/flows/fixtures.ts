@@ -215,6 +215,9 @@ function flow(n: number, overrides: Partial<FlowDetail> & Pick<FlowDetail, "stat
     category: "other",
     size: null,
     explanation: null,
+    // Phase 3d (backend item B1): defaults; OC-16 enriches these.
+    readiness: null,
+    setupGuide: null,
     ...overrides,
   });
 }
