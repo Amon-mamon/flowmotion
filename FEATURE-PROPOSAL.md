@@ -1,4 +1,30 @@
-# FEATURE-PROPOSAL — dashboard and pre-launch features (draft, 2026-11-22)
+# FEATURE-PROPOSAL — Flow Motion
+
+## FINAL ROADMAP (owner approved 2026-12-03, from things-to-talk-about.md)
+
+Goal: flows that **actually work in n8n** and users who **know exactly what to set up**. Silent failures and surprise setup work lose users.
+
+**Build order**
+1. **BUG-1 fixed** (2026-12-03, rule F13, D-91): webhook payload paths must be `$json.body.…`.
+2. **Analysis quality + setup guidance** (next phase):
+   - Recommend services the app **already uses** first (detected from code: e.g. Resend, Postgres, Supabase). Never suggest Slack (or any new service) unless the app uses it or no detected service can do the job.
+   - **Readiness label, computed by our code (not the AI):** **Ready** = uses only services already found in the app (no new account; paste existing keys into n8n). **Needs setup** = needs a new account or extra steps (OAuth, API enablement). Filter "Ready first". Wording is honest: Ready means "no new account needed", not "zero clicks".
+   - **Setup guides with real UX:** per service/credential, written by us once (about 20 services for the 32 nodes), never AI-written: step-by-step checklist with progress, copy buttons for each `YOUR_…` placeholder, exact n8n path (Credentials → New → …), account / OAuth / API-enable steps. Shown as a "Setup guide" tab on the flow page and inside "Review before export". Replace the plain gray text with designed UI.
+3. **Test engine before export (Phase 4, moved earlier):** run each flow on realistic sample data (e.g. a fake webhook request with the app's real field names) and show ✓/✗ per step before download. Plus more static runtime checks like F13.
+4. **Flow updates:** push or "Check for updates" button (project card + project page) → affected flows marked "Update available" → in-app notification → "Update flow" creates a new **version** linked to the original (v1 stays downloadable); "What changed" on the canvas; new automations suggested and linked; updates count against the daily cap.
+5. **Live site:** deploy the worker to Supabase, add an Anthropic API key (with a spend limit). The owner's Claude subscription cannot power the product (personal use only, not callable from Vercel/Supabase, not 24/7); products use the API or users' own keys (Phase 2e).
+6. **Pricing and billing** (`subscription.md` stays NOT READY until the owner says go):
+   - **Free trial:** e.g. 1 repo, 2 flows.
+   - **Plus:** nodes, how and why it works, **basic setup steps** (so flows don't fail and users don't churn).
+   - **Pro:** detailed guided setup, codebase check, generated code when something is missing, then **pull requests** to the user's repo.
+   - Pull requests in two steps: first a "suggested code change" to copy/download; later **opt-in** PRs through a separate, explicitly granted write permission (today the GitHub App is read-only, a key trust point; needs its own security design).
+   - Later: live test in a sandboxed n8n (needs n8n Embed license / partnership).
+
+**Who builds:** UI tasks go to OpenCode (`docs/opencode-tasks.md`); checks, prompts, security and reviews stay with Claude.
+
+---
+
+# Earlier draft — dashboard and pre-launch features (2026-11-22)
 
 Owner draft for decision. Nothing here is in the contract yet. Once the owner picks, the architect turns the picks into phases in `docs/contract.md`. NOT READY items (`docs/subscription.md`, `docs/n8n.md`) stay out.
 
