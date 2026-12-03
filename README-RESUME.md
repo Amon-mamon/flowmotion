@@ -1,8 +1,31 @@
-# README-RESUME — where Flow Motion stopped (2026-12-02)
+# README-RESUME — where Flow Motion stopped (2026-12-03)
 
 Open this file first in a new Claude Code session, then paste the prompt at the bottom.
 
-## Where we are (2026-12-02) — START HERE NEXT SESSION
+## Where we are (2026-12-03) — START HERE NEXT SESSION
+
+**Done 2026-12-03:**
+- BUG-1 fixed (owner's live n8n test: webhook payload must be `$json.body.…`), rule F13, D-91.
+- Owner topics from `things-to-talk-about.md` decided → `FEATURE-PROPOSAL.md` "FINAL ROADMAP" (order below).
+- **Phase 3d built** (detected services, prefer existing services in prompts, Ready / Needs setup computed by our code, 11 setup guides, "Setup guide" tab and checklist in "Review before export"). Code review 0 high/medium; security review medium S3d-1 fixed (minimatch 11.0.8, ws 8.23.0 pins, D-100); lows S3d-2, R3d-9, R3d-10 fixed. Owner checked the setup guides: "looks good".
+- Still running at end of day: **OpenCode OC-17** (R3d-1..R3d-8 UI polish). Next session: check its diff (only listed files), run checks, commit, mark Phase 3d complete in status.md.
+
+**How we work (setup):**
+- Claude Code (coordinator) runs subagents: architect (docs) → backend (Claude) + **OpenCode for all UI tasks** (owner wants OpenCode to save Claude usage) → code-reviewer + security-reviewer → fixes → commit. Owner pushes, or asks Claude to push.
+- OpenCode: `export PATH="$HOME/.opencode/bin:$PATH"`, task written on `docs/opencode-tasks.md` (status `assigned`, exact file list, points to the contract item), run `opencode run --model opencode/deepseek-v4.1-flash-free --title "..." "Do the task marked 'status: assigned' ..."` in the background with output to a log in the scratchpad; then the coordinator checks the diff, runs checks, writes the review note, commits. The free model sometimes hits "Free usage limit reached"; if so, check its partial work or give the task to the Claude frontend agent.
+- Deno is installed at `~/.deno/bin` for `npm run check:worker-deno`.
+- Rules: no Artifacts/Docs/cloud/remote sessions or anything visible on the account (private project); never open `.env*`; Word files in `documents/` are never committed; new packages must be at least 2 weeks old.
+
+**NEXT (in order, FEATURE-PROPOSAL.md "FINAL ROADMAP"):**
+1. **Test engine before export (Phase 4, moved earlier).** Proposed to the owner 2026-12-03, waiting for "go": "Run test" on sample data built by our code from the app's real field names; nodes simulated (nothing real sent); ✓/✗ per step with what would be sent; badges Valid / Simulated (all branches covered); failing test feeds back to the AI within the 3-call cap; results stored in `flow_test_runs` (needs a migration). Claude: simulator engine (safe expression evaluator, 32 node fakes, sample-data builder, checks, tests). OpenCode: Run test panel, results UI, badges, results in Review before export. Estimate 500-700k tokens. Start with the architect (contract section 11 Phase 4, docs/testing.md).
+2. **Flow updates** (owner decisions in the 2026-12-02 section below): "Check for updates" button on project card/page, in-app notification, "Update flow", versions linked to v1, What changed, new automations suggested; counts against daily cap.
+3. **Live site:** deploy the worker to Supabase (Deno check passes), add an Anthropic API key with a spend limit (owner's Claude subscription cannot power the product).
+4. **Pricing** (NOT READY until owner says): free trial, Plus, Pro, PRs later as opt-in.
+
+**Owner to-dos:** click through one setup guide in real n8n and report wrong button/field names (OQ-42); re-test a webhook flow in n8n to confirm BUG-1; push when ready.
+**Small open items:** cross-spawn `overrides` pin on/after 2026-12-12 (D-89); landing L3 sections (story as animated SVG, bento, final CTA); OQ-43 wording "New service: Slack" accepted unless owner objects.
+
+## Where we were (2026-12-02)
 
 **Done since 2026-11-28:** Phase 3b (generation + export, reviews 0 high/medium, fixes done), Flows page (D-61), Phase 3c (categories, size, "How it works", flow explanation panel, "Review before export" with reads/replies/public-webhook notice; reviews and re-checks 0 high/medium), signal map, collapsible sidebar + FlowMark, landing: 3D tried and dropped (D-90), original hero restored with smoother animation, scroll lag fixed, 3D packages removed. cross-spawn advisory accepted until 2026-12-12 (D-89).
 
