@@ -201,6 +201,7 @@ function AnalysisBody({
             projectId={projectId}
             analysisId={analysis.id}
             analysisCommitSha={analysis.commitSha}
+            detectedServices={analysis.detectedServices}
             showCount={analysis.errorCode === null}
           />
         )

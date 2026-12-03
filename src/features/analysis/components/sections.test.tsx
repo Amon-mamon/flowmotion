@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
@@ -16,11 +16,13 @@ import { FilesSummary, totalSkipped } from "@/features/analysis/components/files
 import { FindingsList } from "@/features/analysis/components/findings-list";
 import { RecommendationsList } from "@/features/analysis/components/recommendations-list";
 import { RiskBadge } from "@/features/analysis/components/risk-badge";
+import { ServicesFound } from "@/features/analysis/components/services-found";
 import { SeverityBadge } from "@/features/analysis/components/severity-badge";
 import { SignalsList } from "@/features/analysis/components/signals-list";
 import { COPY, SKIPPED_LABEL } from "@/features/analysis/copy";
 import { SIZE_LEGEND } from "@/features/automation/copy";
 import {
+  detectedServices,
   doneAnalysis,
   doneFindings,
   doneRecommendations,
@@ -466,6 +468,140 @@ describe("RecommendationsList Phase 3c: categories, sizes, filters", () => {
     expect(screen.queryByRole("group", { name: "Filter recommendations by category" })).toBeNull();
     expect(screen.queryByTestId("size-legend")).toBeNull();
     expect(document.querySelectorAll("[data-category-group]")).toHaveLength(0);
+  });
+});
+
+describe("ServicesFound (design.md, Phase 3d)", () => {
+  it("shows the label, provider names in API order, evidence titles, and the helper", () => {
+    render(<ServicesFound services={detectedServices} />);
+    expect(screen.getByText("Services found in your app")).toBeInTheDocument();
+    const tags = screen.getAllByRole("listitem");
+    expect(tags.map((tag) => tag.textContent)).toEqual([
+      "Email (SMTP) via Resend",
+      "Postgres via Supabase",
+    ]);
+    expect(tags[0]).toHaveAttribute("title", "Found: resend, RESEND_API_KEY");
+    expect(tags[1]).toHaveAttribute("title", "Found: supabase, @supabase/supabase-js");
+    expect(
+      screen.getByText("Recommendations that use only these services are marked Ready."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the single muted sentence when no services were found", () => {
+    render(<ServicesFound services={[]} />);
+    expect(
+      screen.getByText(
+        "Flow Motion found no outside services in the files it read. Recommendations that need one are marked Needs setup.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("keeps an HTML-looking evidence name literal in the title", () => {
+    const { container } = render(
+      <ServicesFound services={[{ ...detectedServices[0]!, evidence: ["<b>x</b>"] }]} />,
+    );
+    expect(screen.getByRole("listitem")).toHaveAttribute("title", "Found: <b>x</b>");
+    expect(container.querySelector("b")).toBeNull();
+  });
+});
+
+describe("RecommendationsList Phase 3d: readiness and setup filter", () => {
+  const setupChips = () =>
+    within(screen.getByRole("group", { name: "Filter by setup" })).getAllByRole("button");
+  const categoryChips = () =>
+    within(screen.getByRole("group", { name: "Filter recommendations by category" })).getAllByRole(
+      "button",
+    );
+  const groupNames = () =>
+    [...document.querySelectorAll("[data-category-group]")].map((group) =>
+      group.getAttribute("data-category-group"),
+    );
+  const cardFor = (id: string) => document.querySelector(`[data-recommendation="${id}"]`) as HTMLElement;
+
+  it("shows the readiness badge in the badge row and the readiness line under the description", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    const needs = cardFor(doneRecommendations[0]!.id);
+    expect(needs.querySelector("[data-readiness=needs_setup]")).not.toBeNull();
+    expect(within(needs).getByText("Needs setup")).toBeInTheDocument();
+    expect(within(needs).getByTestId("readiness-line")).toHaveTextContent("New service: Slack");
+
+    const ready = cardFor(doneRecommendations[1]!.id);
+    expect(ready.querySelector("[data-readiness=ready]")).not.toBeNull();
+    expect(within(ready).getByTestId("readiness-line")).toHaveTextContent(
+      "No new account needed. Uses Email (SMTP) and Postgres from your app.",
+    );
+
+    const none = cardFor(doneRecommendations[2]!.id);
+    expect(within(none).getByTestId("readiness-line")).toHaveTextContent("No new account needed.");
+  });
+
+  it("setup chips show exact counts over the whole list and hide a zero level", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    expect(setupChips().map((chip) => chip.textContent)).toEqual([
+      "Any (6)",
+      "Ready (3)",
+      "Needs setup (3)",
+    ]);
+    expect(screen.getByRole("button", { name: "Any (6)" })).toHaveAttribute("aria-pressed", "true");
+
+    cleanup();
+    renderWithQuery(
+      <RecommendationsList recommendations={[doneRecommendations[1]!]} {...listProps} />,
+    );
+    expect(setupChips().map((chip) => chip.textContent)).toEqual(["Any (1)", "Ready (1)"]);
+    expect(screen.queryByRole("button", { name: /^Needs setup/ })).toBeNull();
+  });
+
+  it("Ready shows only ready cards and the category chips recount", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "Ready (3)" }));
+    expect(screen.getByRole("button", { name: "Ready (3)" })).toHaveAttribute("aria-pressed", "true");
+    expect(document.querySelectorAll("[data-recommendation]")).toHaveLength(3);
+    for (const card of document.querySelectorAll("[data-recommendation]")) {
+      expect(card.querySelector("[data-readiness=ready]")).not.toBeNull();
+    }
+    expect(categoryChips().map((chip) => chip.textContent)).toEqual([
+      "All (3)",
+      "Reports and summaries (1)",
+      "Data sync (1)",
+      "Other (1)",
+    ]);
+    expect(groupNames()).toEqual(["reports", "data_sync", "other"]);
+  });
+
+  it("Needs setup filters to needs-setup cards", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "Needs setup (3)" }));
+    expect(document.querySelectorAll("[data-recommendation]")).toHaveLength(3);
+    for (const card of document.querySelectorAll("[data-recommendation]")) {
+      expect(card.querySelector("[data-readiness=needs_setup]")).not.toBeNull();
+    }
+    expect(groupNames()).toEqual(["reminders", "notifications", "monitoring"]);
+  });
+
+  it("an empty combination shows the message and Show all resets both filters", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reports and summaries (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Needs setup (3)" }));
+    expect(screen.getByText("No recommendations match these filters.")).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-recommendation]")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(screen.getByRole("button", { name: "All (6)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Any (6)" })).toHaveAttribute("aria-pressed", "true");
+    expect(document.querySelectorAll("[data-recommendation]")).toHaveLength(6);
+  });
+
+  it("ready cards come first inside a group, otherwise API order (stable)", () => {
+    const needs = { ...doneRecommendations[0]!, category: "notifications" as const };
+    const ready = { ...doneRecommendations[1]!, category: "notifications" as const };
+    renderWithQuery(<RecommendationsList recommendations={[needs, ready]} {...listProps} />);
+    const group = document.querySelector('[data-category-group="notifications"]') as HTMLElement;
+    const order = [...group.querySelectorAll("[data-recommendation]")].map((card) =>
+      card.getAttribute("data-recommendation"),
+    );
+    expect(order).toEqual([ready.id, needs.id]);
   });
 });
 

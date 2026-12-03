@@ -10,6 +10,7 @@ import {
   type Signal,
 } from "@/features/analysis/schemas";
 import { validProject } from "@/features/projects/fixtures";
+import type { DetectedService } from "@/schemas/services";
 
 /**
  * Sample Phase 2 DTOs (docs/contract.md section 6) for component tests only.
@@ -50,6 +51,22 @@ export const signals: Signal[] = [
   { kind: "db_write", filePath: "src/server/orders.ts", line: 44, label: "orders" },
   { kind: "ci_workflow", filePath: ".github/workflows/ci.yml", line: null, label: "CI" },
   { kind: "env_var", filePath: ".env.example", line: 3, label: "STRIPE_WEBHOOK_SECRET" },
+];
+
+/** Phase 3d (OC-15): SMTP via Resend and Postgres via Supabase, in catalog order. */
+export const detectedServices: DetectedService[] = [
+  {
+    credential: "SMTP",
+    provider: "resend",
+    pasteReady: true,
+    evidence: ["resend", "RESEND_API_KEY"],
+  },
+  {
+    credential: "Postgres",
+    provider: "supabase",
+    pasteReady: true,
+    evidence: ["supabase", "@supabase/supabase-js"],
+  },
 ];
 
 function analysis(overrides: Partial<Analysis> & { status: AnalysisStatus; n: number }): Analysis {
@@ -97,6 +114,7 @@ export const doneAnalysis = analysis({
   validation: { kind: "website", reason: null },
   counts: fullCounts,
   signals,
+  detectedServices,
   finishedAt: "2026-11-12T09:02:00.000Z",
 });
 
@@ -272,6 +290,8 @@ export function recommendationsFor(analysisId: string): Recommendation[] {
       confidence: 0.92,
       category: "notifications",
       sizeEstimate: "quick",
+      // Needs setup: the app has no Slack key yet (new service only).
+      readiness: { level: "needs_setup", usesExisting: [], extraSetup: [], newServices: ["Slack"] },
     }),
     recommendation(2, analysisId, {
       title: "Nightly order summary email",
@@ -284,6 +304,13 @@ export function recommendationsFor(analysisId: string): Recommendation[] {
       rationale: "A cron entry in vercel.json already runs nightly; the summary can move to n8n.",
       category: "reports",
       sizeEstimate: "standard",
+      // Ready: uses the email and Postgres settings already found in the app.
+      readiness: {
+        level: "ready",
+        usesExisting: ["SMTP", "Postgres"],
+        extraSetup: [],
+        newServices: [],
+      },
       howItWorks: {
         trigger: "Every night at 03:00, after the orders table has been updated.",
         steps: [
@@ -327,6 +354,8 @@ export function recommendationsFor(analysisId: string): Recommendation[] {
       rationale: "Renewal dates are stored, so a reminder can be sent before each one.",
       category: "reminders",
       sizeEstimate: "quick",
+      // Needs setup: Google always needs its own n8n OAuth client (extra steps only).
+      readiness: { level: "needs_setup", usesExisting: [], extraSetup: ["Google"], newServices: [] },
       howItWorks: {
         trigger: "Each morning, a few days before a subscription renews.",
         steps: [
@@ -349,6 +378,8 @@ export function recommendationsFor(analysisId: string): Recommendation[] {
       rationale: "The payment webhook already reports failures; an alert can follow them.",
       category: "monitoring",
       sizeEstimate: "standard",
+      // Needs setup with both parts: a new Slack service and extra Google steps.
+      readiness: { level: "needs_setup", usesExisting: [], extraSetup: ["Google"], newServices: ["Slack"] },
       howItWorks: {
         trigger: "When the payment provider reports a failed charge.",
         steps: [

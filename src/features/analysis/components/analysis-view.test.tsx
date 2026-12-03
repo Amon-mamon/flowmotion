@@ -172,6 +172,12 @@ describe("AnalysisView: done", () => {
     expect(screen.queryByRole("heading", { name: /^Queue consumers/ })).not.toBeInTheDocument();
 
     expect(await screen.findByText("Notify Slack on new orders")).toBeInTheDocument();
+
+    // Phase 3d: the "Services found in your app" strip, above the filter chips.
+    expect(screen.getByText("Services found in your app")).toBeInTheDocument();
+    expect(screen.getByText("Email (SMTP) via Resend")).toBeInTheDocument();
+    expect(screen.getByText("Postgres via Supabase")).toBeInTheDocument();
+
     // Per-card buttons, live since OC-8 (D-42, Phase 3b).
     const generateButtons = screen.getAllByRole("button", { name: "Generate flow" });
     expect(generateButtons).toHaveLength(recommendationsFor(doneAnalysis.id).length);

@@ -40,6 +40,16 @@ export const COPY = {
     `${total} ${total === 1 ? "signal" : "signals"} across ${kinds} ${kinds === 1 ? "kind" : "kinds"}`,
   noRecommendations: "No automations found",
   notAnalyzed: "Not analyzed yet",
+  /** exact (design.md, Phase 3d, "Services found in your app" strip) */
+  servicesFoundLabel: "Services found in your app",
+  servicesFoundHint: "Recommendations that use only these services are marked Ready.",
+  servicesFoundEmpty:
+    "Flow Motion found no outside services in the files it read. Recommendations that need one are marked Needs setup.",
+  /** exact (design.md, Phase 3d, "Setup" filter chips) */
+  setupFilterLabel: "Setup",
+  setupFilterAny: "Any",
+  noFilterMatch: "No recommendations match these filters.",
+  showAllFilters: "Show all",
 } as const;
 
 /** exact (design.md): message per failed-analysis error code. */

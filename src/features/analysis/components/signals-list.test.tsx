@@ -48,4 +48,14 @@ describe("SignalsList signal map (owner feedback 2026-12-01)", () => {
     render(<SignalsList signals={[]} />);
     expect(screen.queryByText(/across/)).toBeNull();
   });
+
+  it("shows the Phase 3d 'Service libraries' row for dependency signals", () => {
+    render(<SignalsList signals={[{ kind: "dependency", label: "resend", filePath: "package.json", line: null }]} />);
+    expect(screen.getByRole("heading", { name: /^Service libraries/ })).toBeInTheDocument();
+    expect(
+      screen.getByText("Libraries for outside services, read from package.json. Names only."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("resend")).toBeInTheDocument();
+    expect(screen.getByText("package.json")).toBeInTheDocument();
+  });
 });
