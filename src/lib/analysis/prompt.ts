@@ -128,14 +128,18 @@ const CLOSING = "Respond with the JSON array only.";
 /** Whitespace and invisible characters a model might skip inside a tag. */
 export const TAG_GAP = "[\\s\\u00AD\\u180E\\u200B-\\u200F\\u2060-\\u2064\\uFEFF]*";
 const CLOSING_FILE_TAGS = new RegExp(`<${TAG_GAP}\\/${TAG_GAP}(repo_file|signals|detected_services)`, "gi");
+/** Opening forms of the blocks Flow Motion writes itself (S3d-2). */
+const OPENING_FILE_TAGS = new RegExp(`<${TAG_GAP}(signals|detected_services)`, "gi");
 
 /**
  * Escapes text placed inside a repo_file block (defence in depth behind the
- * random delimiter): `</repo_file…` and `</signals`, including near-miss
- * forms with whitespace or zero-width characters around the slash.
+ * random delimiter): `</repo_file…`, `</signals`, `</detected_services`, and
+ * the opening `<signals` and `<detected_services` forms (same escaped form
+ * as `escapeGenerationText`), including near-miss forms with whitespace or
+ * zero-width characters around the slash.
  */
 export function escapeFileText(text: string): string {
-  return text.replace(CLOSING_FILE_TAGS, "<\\/$1");
+  return text.replace(CLOSING_FILE_TAGS, "<\\/$1").replace(OPENING_FILE_TAGS, "<\\$1");
 }
 
 /** Attribute-safe path. */

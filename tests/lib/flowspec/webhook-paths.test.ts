@@ -163,6 +163,29 @@ describe("F13: webhook payload paths (BUG-1)", () => {
     ]);
   });
 
+  it("R3d-9 (a): a node fed by the webhook and another node is not checked for root $json paths", () => {
+    // reminder has two incoming edges: from the if node and straight from the webhook.
+    const draft = ownerFlow({ ...BODY_PATHS, name: "$json.full_name" });
+    draft.edges = [...draft.edges, { from: "hook", to: "reminder" }];
+    const result = checkFlowSpec(draft);
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    // Control: with only the webhook edge the same path is refused.
+    const direct = ownerFlow({ ...BODY_PATHS, name: "$json.full_name" });
+    direct.edges = [
+      { from: "hook", to: "starts_tomorrow" },
+      { from: "hook", to: "reminder" },
+      { from: "reminder", to: "email" },
+    ];
+    expect(errorsOf(direct)).toEqual([{ rule: "F13", nodeKey: "reminder" }]);
+  });
+
+  it("R3d-9 (b): $json.Body.x (wrong case) right after the webhook fails with F13", () => {
+    expect(errorsOf(ownerFlow({ ...BODY_PATHS, start: "$json.Body.x" }))).toEqual([
+      { rule: "F13", nodeKey: "starts_tomorrow" },
+    ]);
+    expect(checkFlowSpec(ownerFlow({ ...BODY_PATHS, start: "$json.body.x" })).ok).toBe(true);
+  });
+
   it("does not apply to non-webhook triggers", () => {
     const draft = ownerFlow(ROOT_PATHS);
     draft.nodes[0] = { key: "hook", nodeType: "n8n-nodes-base.manualTrigger", label: "Webhook", params: {} };
