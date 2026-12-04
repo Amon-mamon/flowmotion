@@ -20,6 +20,7 @@ import {
 const ID = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 
 const detail: FlowDetail = {
+  platform: "n8n",
   id: ID(1),
   recommendationId: ID(2),
   analysisId: ID(3),

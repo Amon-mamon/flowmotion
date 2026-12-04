@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { isoDateTimeSchema, jobErrorCodeSchema, uuidSchema } from "@/schemas/api";
+import { platformIdSchema } from "@/schemas/platform";
 import { automationCategorySchema, automationSizeSchema } from "@/schemas/recommendation";
 import { serviceReadinessSchema, setupGuideSchema } from "@/schemas/services";
 
@@ -265,6 +266,8 @@ export const flowDetailSchema = z.object({
   readiness: serviceReadinessSchema.nullable(),
   /** Phase 3d (D-96): null when checklist is null, or (logged) when building fails. */
   setupGuide: setupGuideSchema.nullable(),
+  /** Phase 5a (D-118): the flow's platform, copied from its analysis. */
+  platform: platformIdSchema,
 });
 export type FlowDetail = z.infer<typeof flowDetailSchema>;
 

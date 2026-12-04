@@ -346,6 +346,18 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 - Checks (OC-23 and OC-24, one final run): `npm run typecheck` pass; `npm run lint` pass; full `npx vitest run` pass (140 files, 3032 tests, 92 skipped; new: replay-edge 9, n8n-node replay 13, flow-canvas replay 6, graph 2, copy 4, test-replay 18, replay-step-panel 11, test-panel 3, flow-view 2); `npm run build` pass. No `dangerouslySetInnerHTML` in any touched file; `<script>` in case names, field values, problems, and previews stays literal (tests).
 - Questions: none. Choices where the contract is silent: the live region stays empty until the replay first moves (no announcement on load); selecting a node with no step in the case shows only its label and type.
 
+### OC-25 · Phase 5a: platform chooser when analyzing · status: assigned
+**Goal:** clicking Analyze opens a small platform chooser (cards; n8n live, others "Coming soon"), the last choice is remembered per project in the browser, and the analyze request sends `{ platform }`.
+**Read first:** `AGENTS.md`; `docs/contract.md` section 11 "Phase 5a scope — platforms", the **OC-25** item (read every line: exact files, copy and tests); section 6 Phase 5a DTOs; `docs/design.md` Phase 5a parts; `src/schemas/platform.ts` (import, never redefine).
+**Files you may change:** exactly the "Files you may change" list of OC-25 in the contract, plus `docs/opencode-tasks.md` (only the Report and status of OC-25).
+**Do:** everything the contract's OC-25 item says, literally, with the exact copy from `design.md`. localStorage wrapped in try/catch. All API text as React text only.
+**Acceptance checks:** every test the contract names for OC-25 exists and passes; only the listed files changed; `npm run typecheck`, `npm run lint`, `npx vitest run src/features`, `npm run build` pass. (Backend tests may fail while the backend round runs; report, do not touch.)
+**Report (OpenCode fills in):**
+- Changed:
+- Files touched:
+- Checks:
+- Questions:
+
 <!--
 Template (the coordinator copies this for each task):
 

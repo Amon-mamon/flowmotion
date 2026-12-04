@@ -263,6 +263,8 @@ function flow(n: number, overrides: Partial<FlowDetail> & Pick<FlowDetail, "stat
     // Phase 3d (backend item B1): defaults; OC-16 enriches these.
     readiness: null,
     setupGuide: null,
+    // Phase 5a (backend item B1): default.
+    platform: "n8n",
     ...overrides,
   });
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { analysisStatusSchema } from "@/schemas/analysis";
 import { isoDateTimeSchema, jobErrorCodeSchema, uuidSchema } from "@/schemas/api";
 import { branchNameSchema, repoFullNameSchema } from "@/schemas/github";
+import { platformIdSchema } from "@/schemas/platform";
 
 export { analysisStatusSchema, type AnalysisStatus } from "@/schemas/analysis";
 
@@ -43,6 +44,8 @@ export const projectAnalysisSummarySchema = z.object({
    * `errorCode` is null (0 is a real count), otherwise null.
    */
   recommendationCount: z.number().int().nonnegative().nullable(),
+  /** Phase 5a (D-118): the platform this analysis was run for. */
+  platform: platformIdSchema,
 });
 export type ProjectAnalysisSummary = z.infer<typeof projectAnalysisSummarySchema>;
 

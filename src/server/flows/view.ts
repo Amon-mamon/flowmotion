@@ -175,5 +175,7 @@ export function buildFlowDetail(
     explanation,
     readiness: services.readiness,
     setupGuide: services.setupGuide,
+    // TEMPORARY (Phase 5a B1): read from flows.platform once the B2 migration lands.
+    platform: "n8n",
   };
 }
