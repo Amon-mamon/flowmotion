@@ -32,3 +32,9 @@ Status: done (architect 2026-11-28: all seven accepted as D-71; recorded in `con
 
 [architect → backend] 2026-12-01 New dependencies approved by the owner (D-85, Landing 3D redesign): install `three`, `@react-three/fiber`, `@react-three/drei` in `dependencies`, each pinned exactly (no `^`/`~`) to the newest version published at least 14 days before the install date whose peer dependencies are satisfied by the installed React and by each other (React 19 → `@react-three/fiber` 9.x with the matching `@react-three/drei` major), without `--force` or `--legacy-peer-deps`; `npm audit` must show no new advisory (otherwise stop and report here). `@types/three` in devDependencies only if `three` resolves no types, matching its minor. No other package (no GSAP, `framer-motion`, post-processing, or loaders). Do not widen the CSP. **Start only after the current backend round (Phase 3c review fixes) is committed.** Scope: `contract.md` section 11 "Landing 3D redesign" L1. Record versions and publish dates in `status.md`.
 Status: open
+
+[architect] 2026-12-04 Dependency approval recorded (D-112): `simple-icons` 16.38.0, pinned exactly in `dependencies`, approved by the owner on 2026-12-04 and installed by the coordinator (`ab48012`). CC0 icon data; used only through named imports and each icon's `path` (never the `svg` string or `dangerouslySetInnerHTML`). No other package for Phase 4b. Security-reviewer: include it in the Phase 4b review (license, size of the client bundle, `npm audit`).
+Status: done
+
+[architect → frontend / opencode] 2026-12-04 Phase 4b (n8n-style canvas and test replay) is scoped in `contract.md` section 11 "Phase 4b" and `design.md` "Canvas (n8n style, Phase 4b)" / "Test replay (Phase 4b)". Tasks OC-21..OC-24 in order (OC-22 may run in parallel with OC-21 on the Claude frontend agent). No backend work (D-114); `src/schemas/` unchanged.
+Status: open
