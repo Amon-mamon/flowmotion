@@ -866,3 +866,48 @@ High 1 (S4-1), medium 1 (S4-2), low 2 (S4-3, S4-4). Release is **blocked** until
 - plain-text UI.
 
 `npm audit` shows only the accepted cross-spawn advisory (D-89).
+
+## Phase 4 security re-check (2026-12-04, security-reviewer)
+
+Scope: commit `8fd3178` (`git diff HEAD~1..HEAD -- src tests`), against the Phase 4 findings above and `testing.md` "Limits".
+
+### Status of S4-1..S4-4
+- **S4-1 · resolved.** `createDeadline` (`src/lib/simulator/version.ts`) gives one 5 s budget that, once spent, stays spent. The same `Deadline` object goes to `buildTestSpec(..., { deadline })` (every internal `record` → `simulate`) and to the final `simulate` in all three places: `stepSimulate` (`src/lib/jobs/generate.ts:451-453`), `stepPersist` (`:536-545`), and `POST /api/flows/:id/test` (`src/app/api/flows/[id]/test/route.ts:63-74`). The builder adds no case once the budget is spent. The route does not store a TestSpec that was cut short.
+  - **Reproduced** with a scratch test, since removed. My original 40-node diamond-plus-`if` FlowSpec now takes **100 ms** in total (build 89 ms, run 1 ms, `buildTestRun` 10 ms) and ends `limit`. It was 39.6 s before.
+  - I also adapted it to stay under the new 64 K cap (Big = 3 × 32 × `{{ $json.s }}`, 9 to 11 diamond levels, and 0 to 5 leading webhook `if`s for targeted cases). The worst total was **282 ms** (6 cases), with about 10 MB heap growth.
+- **S4-2 · resolved.** Each piece of work is now bounded:
+  - Expression joins throw `SimulationLimitError` past 64 K (`evaluate.ts` `evaluateValue`), and every joined text is charged to the per-case 2 MB budget (`scope.charge`).
+  - Object values written by Set are charged (`chargeValue`), and so is switch text (`switchIndex`).
+  - Output items are charged one by one in `finishRun`, and fake rows in `fakeOutput`.
+  - `guard()` checks the deadline inside every per-item loop.
+  - `checkMissing` now resolves references only (`missingRefs`) and builds no text.
+  - Single-reference reads return the existing value without copying it, so they cannot grow memory.
+  - Residual uncharged work is per item and bounded by already-charged data (condition `includes`, `sortCompare` / `canonical` stringify). It cannot outlast the deadline by more than one item's work.
+- **S4-3 · resolved.** Previews and texts are redacted before they are cut:
+  - `Redactor.cut` (`result.ts:76`) scans the text up to `max + REDACT_LOOKAHEAD` (4,096) characters, cuts to `max`, and then scans again.
+  - `actions.ts` `cut` and `PROBLEM_TEXT_MAX` keep the look-ahead, and `buildTestRun` makes the final cut.
+  - `redactStrings` still covers every DTO string.
+  - Tests cover secrets that straddle the 1,000- and 300-character cuts.
+  - Residual: a single secret longer than about 4 K that straddles a cut (for example a large PEM block) could leave a prefix. This is informational only, because every value is our fake sample data or an F9-scanned literal.
+- **S4-4 · resolved.** `tests/lib/simulator/source.test.ts` now walks `src/lib/simulator` recursively. It bans `eval(`, `Function(`, `import(`, `require(`, `Date.now`, `new Date()`, `performance.`, `Math.random`, `crypto.`, network and timer APIs, `globalThis`, `process.`, and `Deno.`, and it matches the patterns `RegExp\s*(`, `Function\s*(`, `eval\s*(`, and `new Date()`. Small gaps, which are not findings:
+  - `import (` with a space;
+  - single-quoted or side-effect imports, which the import-layer regex skips;
+  - the `self` and `window` aliases.
+  
+  The current files contain none of these.
+- **Persist prefix rule cannot store a tampered spec.** `stepPersist` always stores the **rebuild** (`test_spec: jsonValueSchema.parse(testSpec)`, `generate.ts:558`) and never `state.testSpec`. The rule (`isPrefixTestSpec`) is only consulted when the persist budget expired, and it requires:
+  - equal `version` and `payloadFields`;
+  - a rebuild that is not longer than the stored spec;
+  - cases that are canonically equal to the stored leading cases.
+  
+  Any edit to a leading case is refused with `INTERNAL`. This is tested in "a tampered TestSpec is still refused when persist runs out of time". Edits to trailing cases are accepted but discarded, because they are never stored or run. The builder's prefix property holds: a case's `record` either finished before the deadline (so its coverage is the same as in an unlimited build) or it is the last case added.
+- Tests: `tests/lib/simulator/**`, `tests/lib/jobs/generate-simulate.test.ts`, `tests/server/test-routes.test.ts`, and `tests/schemas/test-run.test.ts` all pass, 190/190. `npm audit` shows only the accepted `cross-spawn` critical advisory (D-89).
+
+### New findings
+- **S4R-1 · low** — `src/lib/jobs/generate.ts:537-544` (`stepPersist`). Owner: backend.
+  - **Risk:** this is a reliability issue that fails closed, not a leak. If the `simulate` step's build ran out of time (stored TestSpec cut short at case k), the `persist` rebuild may finish fully or stop at a later case. Either way the full-equality or rebuild-is-prefix check fails, and a legitimate generation ends with `INTERNAL`, using up the user's job.
+  - **Likelihood:** low. Realistic worst cases measured at about 0.3 s, but slow Edge Function CPU makes it possible.
+  - **Fix:** while the persist deadline has not expired, also accept a stored spec that is a strict prefix of the rebuild. The rebuild is still what gets stored, so tamper detection is unchanged. Add a test with the `simulate`-step clock expiring and the `persist` clock not expiring.
+
+### Result
+S4-1, S4-2, S4-3, and S4-4 are all resolved. New: high 0, medium 0, low 1 (S4R-1). Phase 4 release is **not blocked** on security.
