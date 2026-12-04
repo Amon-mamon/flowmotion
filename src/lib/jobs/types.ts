@@ -130,6 +130,8 @@ export const FEEDBACK_RULES = [
   "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8", "V9", "V10",
   "EXPORT_SHAPE", "EXPORT_SIZE", "EXPORT_SECRET", "EXPORT_CREDENTIALS", "EXPORT_TYPE",
   "EMPTY", "NO_JSON", "SCHEMA",
+  // Phase 4 (D-104): simulation errors S1 (missing value) and S3 (wrong type).
+  "S1", "S3",
 ] as const;
 export const feedbackRuleSchema = z.enum(FEEDBACK_RULES);
 export type FeedbackRule = z.infer<typeof feedbackRuleSchema>;

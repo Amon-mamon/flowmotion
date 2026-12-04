@@ -165,7 +165,7 @@ export function buildFlowDetail(
     nodes: drawn?.nodes ?? [],
     edges: drawn?.edges ?? [],
     checklist,
-    // Phase 4 adds test runs; none exist in Phase 3.
+    // TEMPORARY (Phase 4 B1): safe default until B8 reads the newest flow_test_runs row.
     latestTestRun: null,
     createdAt: toIso(row.created_at),
     category: links.category,

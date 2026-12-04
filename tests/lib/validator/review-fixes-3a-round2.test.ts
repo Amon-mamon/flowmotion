@@ -109,7 +109,7 @@ describe("R3aR-1: deep input never throws; it fails closed", () => {
 
   it("deep test payload: checkFlowSpec returns F9 instead of throwing", () => {
     const draft = baseDraft();
-    draft.tests.cases[0]!.trigger.payload = nested(31);
+    draft.tests!.cases[0]!.trigger.payload = nested(31);
     expect(flowSpecDraftSchema.safeParse(draft).success).toBe(true);
     expect(() => checkFlowSpec(draft)).not.toThrow();
     expect(specRules(draft)).toEqual(["F9"]);

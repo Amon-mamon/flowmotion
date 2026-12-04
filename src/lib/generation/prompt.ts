@@ -138,6 +138,9 @@ export const FEEDBACK_HINTS: Readonly<Record<FeedbackRule, string>> = {
   EMPTY: "the response was empty",
   NO_JSON: "no JSON object was found in the response",
   SCHEMA: "the JSON object does not match the FlowSpecDraft shape",
+  // Phase 4 (contract section 11 "Phase 4" G4): exact hints.
+  S1: "a step reads a field that does not exist on the data it receives; webhook data is under $json.body.<field>, and fields an earlier Set or Rename Keys step removed or renamed are gone",
+  S3: "a step uses a value of the wrong type; gt, gte, lt and lte compare numbers, isTrue and isFalse need true or false, splitOut needs a list, and dateTime format needs a date",
 };
 
 /** The recommendation fields sent to the model (contract section 4 "Generation input"). */

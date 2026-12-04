@@ -238,7 +238,7 @@ describe("item 2: one scan rendering for F9, rule 7, and assertExportSafe (D-49)
     const draft = baseDraft();
     draft.nodes[1]!.key = "customer_api_key_lookup_handler_2";
     draft.edges[0]!.to = "customer_api_key_lookup_handler_2";
-    draft.tests.cases[0]!.expect.reachedNodes = ["start", "customer_api_key_lookup_handler_2"];
+    draft.tests!.cases[0]!.expect.reachedNodes = ["start", "customer_api_key_lookup_handler_2"];
     draft.nodes.push({
       key: "rename",
       nodeType: "n8n-nodes-base.renameKeys",

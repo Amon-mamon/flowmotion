@@ -270,6 +270,18 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 - Checks (coordinator): typecheck, lint, all tests, build pass.
 - Review (2026-12-03): accepted. Model: `opencode/deepseek-v4.1-flash-free`.
 
+### OC-18 · Phase 4: test data layer, level badge, list tags · status: assigned
+**Goal:** the data layer for test runs (queries for GET/POST test), the Valid / Simulated level badge, and test tags on flow list rows.
+**Read first:** `AGENTS.md`; `docs/contract.md` section 11 "Phase 4", the **OC-18** item (read every line: exact files, copy and tests); section 6 Phase 4 DTOs; `docs/testing.md`; `docs/design.md` Phase 4 parts; `src/schemas/test-run.ts` (import types from there, never redefine them).
+**Files you may change:** exactly the "Files you may change" list of OC-18 in the contract, plus `docs/opencode-tasks.md` (only the Report and status of OC-18).
+**Do:** everything the contract's OC-18 item says, literally, with the exact copy from `design.md`. All API text renders as React text only.
+**Acceptance checks:** every test the contract names for OC-18 exists and passes; only the listed files changed; `npm run typecheck`, `npm run lint`, `npx vitest run src/features`, `npm run build` pass. (Backend tests may fail while the backend round runs; report, do not touch.)
+**Report (OpenCode fills in):**
+- Changed:
+- Files touched:
+- Checks:
+- Questions:
+
 <!--
 Template (the coordinator copies this for each task):
 

@@ -319,7 +319,7 @@ describe("compiler: setup checklist", () => {
       label: "Start",
       params: { path: "x", method: "POST", respond: "immediately" },
     };
-    draft.tests.cases[0]!.trigger.kind = "webhook";
+    draft.tests!.cases[0]!.trigger.kind = "webhook";
     draft.nodes.push(
       { key: "call", nodeType: "n8n-nodes-base.httpRequest", label: "Call", params: { method: "GET", baseUrl: "YOUR_APP_URL", path: "/x/{{ $json.id }}" } },
       { key: "page", nodeType: "n8n-nodes-base.notion", label: "Page", params: { databaseId: "YOUR_NOTION_DATABASE_ID", title: "x" } },

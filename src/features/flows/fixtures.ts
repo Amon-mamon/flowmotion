@@ -998,6 +998,8 @@ function summary(detail: FlowDetail): FlowSummary {
     createdAt: detail.createdAt,
     category: detail.category,
     size: detail.size?.level ?? null,
+    testLevel: null,
+    testPassed: null,
   });
 }
 

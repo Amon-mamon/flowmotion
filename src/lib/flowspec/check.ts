@@ -10,7 +10,7 @@ import { scanFindsSecret } from "@/lib/security/scan-render";
 import {
   MAX_FLOW_NODES,
   MAX_FLOWSPEC_BYTES,
-  testSpecSchema,
+  legacyTestSpecSchema,
   type FlowSpec,
   type FlowSpecDraft,
 } from "@/schemas/flowspec";
@@ -234,8 +234,8 @@ export function checkFlowSpec(draft: FlowSpecDraft): CheckFlowSpecResult {
   if (wantsResponder && responders.length === 0) errors.push({ rule: "F10", nodeKey: trigger.key });
   if (!wantsResponder) for (const node of responders) errors.push({ rule: "F10", nodeKey: node.key });
 
-  // F11: the TestSpec shape.
-  const tests = testSpecSchema.safeParse(draft.tests);
+  // F11: the legacy TestSpec shape (Phase 3; retired in Phase 4 B7, D-102).
+  const tests = legacyTestSpecSchema.safeParse(draft.tests);
   if (!tests.success || tests.data.cases.length === 0) {
     errors.push({ rule: "F11" });
   } else {

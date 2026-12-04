@@ -103,13 +103,79 @@ export const flowEdgeViewSchema = z.object({
 });
 export type FlowEdgeView = z.infer<typeof flowEdgeViewSchema>;
 
-/** Phase 4 extends it; always null on a flow in Phase 3. */
-export const testRunSummarySchema = z.object({
+// --- Phase 4 (D-102..D-110): test run summary. The full TestRun DTO lives in
+// src/schemas/test-run.ts, which re-exports these and builds on them (kept
+// here so flow.ts never imports test-run.ts: no import cycle). ---
+
+export const TEST_LEVELS = ["valid", "simulated"] as const;
+export const testLevelSchema = z.enum(TEST_LEVELS);
+export type TestLevel = z.infer<typeof testLevelSchema>;
+
+/** A run that ended early: a simulator limit or an unexpected exception (never model feedback). */
+export const TEST_RUN_ERRORS = ["limit", "internal"] as const;
+export const testRunErrorSchema = z.enum(TEST_RUN_ERRORS);
+export type TestRunError = z.infer<typeof testRunErrorSchema>;
+
+export const TEST_RUN_SOURCES = ["generation", "user"] as const;
+export const testRunSourceSchema = z.enum(TEST_RUN_SOURCES);
+export type TestRunSource = z.infer<typeof testRunSourceSchema>;
+
+/** At most 12 test cases per run (docs/testing.md). */
+export const MAX_TEST_CASES = 12;
+/** At most 280 branches per run (docs/contract.md section 6). */
+export const MAX_TEST_BRANCHES = 280;
+/** 12 cases x 40 steps: upper bound for the step counters. */
+const MAX_TEST_STEPS_TOTAL = MAX_TEST_CASES * 40;
+
+/** Fields of TestRunSummary; `testRunSchema` extends this shape. */
+export const testRunSummaryShape = {
   id: uuidSchema,
-  level: z.enum(["valid", "simulated"]),
+  level: testLevelSchema,
   passed: z.boolean(),
   createdAt: isoDateTimeSchema,
-});
+  source: testRunSourceSchema,
+  error: testRunErrorSchema.nullable(),
+  /** 1..12; 0 only when `error` is set before any case ran. */
+  caseCount: z.number().int().min(0).max(MAX_TEST_CASES),
+  failedCaseCount: z.number().int().min(0).max(MAX_TEST_CASES),
+  coverage: z.strictObject({
+    covered: z.number().int().min(0).max(MAX_TEST_BRANCHES),
+    /** 0 = no branch node. */
+    total: z.number().int().min(0).max(MAX_TEST_BRANCHES),
+  }),
+  /** Steps with an error, all cases. */
+  problemCount: z.number().int().min(0).max(MAX_TEST_STEPS_TOTAL),
+  /** Steps with a warning, all cases. */
+  warningCount: z.number().int().min(0).max(MAX_TEST_STEPS_TOTAL),
+};
+
+type TestRunSummaryFields = {
+  level: TestLevel;
+  passed: boolean;
+  error: TestRunError | null;
+  caseCount: number;
+  failedCaseCount: number;
+  coverage: { covered: number; total: number };
+};
+
+/**
+ * The verdict rules from docs/testing.md "Checks", shared by the summary and
+ * the full run: the run passes only with no failed case and no run error;
+ * `simulated` exactly when it passes with every branch covered.
+ */
+export function checkTestRunSummary(value: TestRunSummaryFields, ctx: z.RefinementCtx): void {
+  const issue = (message: string) => ctx.addIssue({ code: "custom", message });
+  if (value.failedCaseCount > value.caseCount) issue("failedCaseCount exceeds caseCount");
+  if (value.coverage.covered > value.coverage.total) issue("covered exceeds total");
+  if (value.caseCount === 0 && value.error === null) issue("caseCount 0 requires a run error");
+  const passes = value.error === null && value.caseCount > 0 && value.failedCaseCount === 0;
+  if (value.passed !== passes) issue("passed does not match the cases and the run error");
+  const simulated = passes && value.coverage.covered === value.coverage.total;
+  if ((value.level === "simulated") !== simulated) issue("level does not match the verdict and coverage");
+}
+
+/** Phase 4: summary of the newest run (`FlowDetail.latestTestRun`); null when the flow has none. */
+export const testRunSummarySchema = z.strictObject(testRunSummaryShape).superRefine(checkTestRunSummary);
 export type TestRunSummary = z.infer<typeof testRunSummarySchema>;
 
 // --- Phase 3c (D-73, D-75): size and plain-language explanation, built by code ---
@@ -215,6 +281,10 @@ export const flowSummarySchema = z.object({
   category: automationCategorySchema,
   /** Phase 3c: null unless ready. */
   size: automationSizeSchema.nullable(),
+  /** Phase 4: newest run's level; null when no run or not ready. */
+  testLevel: testLevelSchema.nullable(),
+  /** Phase 4: newest run's passed; null when no run. */
+  testPassed: z.boolean().nullable(),
 });
 export type FlowSummary = z.infer<typeof flowSummarySchema>;
 

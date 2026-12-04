@@ -270,7 +270,7 @@ describe("checkFlowSpec: one failing case per rule", () => {
     expect(rulesOf(inNotes)).toEqual(["F9"]);
 
     const inTests = baseDraft();
-    inTests.tests.cases[0]!.trigger.payload = { apiKey: PLANTED_KEY };
+    inTests.tests!.cases[0]!.trigger.payload = { apiKey: PLANTED_KEY };
     expect(rulesOf(inTests)).toEqual(["F9"]);
   });
 
@@ -284,7 +284,7 @@ describe("checkFlowSpec: one failing case per rule", () => {
       params: { keys: [{ from: "customer_shipping_address_line_one", to: "shipping_address_line_one_v2" }] },
     });
     draft.edges.push({ from: "shape", to: longKey });
-    draft.tests.cases[0]!.expect.reachedNodes.push(longKey);
+    draft.tests!.cases[0]!.expect.reachedNodes.push(longKey);
     const result = checkFlowSpec(draft);
     expect(result).toMatchObject({ ok: true });
     if (result.ok) {
@@ -328,18 +328,18 @@ describe("checkFlowSpec: one failing case per rule", () => {
     expect(rulesOf(noCases)).toEqual(["F11"]);
 
     const wrongKind = baseDraft();
-    wrongKind.tests.cases[0]!.trigger.kind = "webhook";
+    wrongKind.tests!.cases[0]!.trigger.kind = "webhook";
     expect(rulesOf(wrongKind)).toEqual(["F11"]);
 
     const emptyReached = baseDraft();
-    emptyReached.tests.cases[0]!.expect.reachedNodes = [];
+    emptyReached.tests!.cases[0]!.expect.reachedNodes = [];
     expect(rulesOf(emptyReached)).toEqual(["F11"]);
 
     for (const mutate of [
-      (draft: FlowSpecDraft) => (draft.tests.cases[0]!.mocks = { ghost: 1 }),
-      (draft: FlowSpecDraft) => (draft.tests.cases[0]!.expect.outputs = { ghost: 1 }),
-      (draft: FlowSpecDraft) => draft.tests.cases[0]!.expect.reachedNodes.push("ghost"),
-      (draft: FlowSpecDraft) => (draft.tests.cases[0]!.expect.notReachedNodes = ["ghost"]),
+      (draft: FlowSpecDraft) => (draft.tests!.cases[0]!.mocks = { ghost: 1 }),
+      (draft: FlowSpecDraft) => (draft.tests!.cases[0]!.expect.outputs = { ghost: 1 }),
+      (draft: FlowSpecDraft) => draft.tests!.cases[0]!.expect.reachedNodes.push("ghost"),
+      (draft: FlowSpecDraft) => (draft.tests!.cases[0]!.expect.notReachedNodes = ["ghost"]),
     ]) {
       const draft = baseDraft();
       mutate(draft);
@@ -353,14 +353,14 @@ describe("checkFlowSpec: one failing case per rule", () => {
 
   it("F12: a serialized FlowSpec over 256 KB", () => {
     const draft = baseDraft();
-    draft.tests.cases[0]!.trigger.payload = { blob: "a".repeat(257 * 1024) };
+    draft.tests!.cases[0]!.trigger.payload = { blob: "a".repeat(257 * 1024) };
     expect(checkFlowSpec(draft)).toEqual({ ok: false, errors: [{ rule: "F12" }] });
   });
 
   it("errors come back sorted by rule and never carry text from the draft", () => {
     const draft = webhookDraft();
     draft.nodes[2] = { ...draft.nodes[2]!, params: { channel: "nope", text: "={{ $env.A }}" } };
-    draft.tests.cases[0]!.trigger.kind = "manual";
+    draft.tests!.cases[0]!.trigger.kind = "manual";
     draft.edges.push({ from: "notify", to: "ghost" });
     const result = checkFlowSpec(draft);
     expect(result.ok).toBe(false);

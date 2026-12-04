@@ -201,6 +201,9 @@ export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> 
       createdAt: toIso(row.created_at),
       category: link.category,
       size: summarySize(row),
+      // TEMPORARY (Phase 4 B1): safe defaults until B8 reads flow_test_runs with one query.
+      testLevel: null,
+      testPassed: null,
     });
   }
   return out;

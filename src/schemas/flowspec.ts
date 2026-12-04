@@ -40,8 +40,12 @@ const displayText = (min: number, max: number) =>
 export const nodeKeySchema = z.string().regex(NODE_KEY_PATTERN);
 export const nodeLabelSchema = z.string().regex(NODE_LABEL_PATTERN);
 
-/** TestSpec (docs/testing.md). Shape-checked in Phase 3 (rule F11), executed from Phase 4. */
-export const testCaseSchema = z.strictObject({
+/**
+ * Phase 3 model-written test shape (rule F11). From Phase 4 (D-102) tests are
+ * built by our code (`testSpecSchema` in src/schemas/test-run.ts); this shape
+ * stays only so stored Phase 3 specs still parse. Never read for a test run.
+ */
+export const legacyTestCaseSchema = z.strictObject({
   name: plainText(1, 120),
   trigger: z.strictObject({
     kind: z.enum(["manual", "webhook", "schedule"]),
@@ -56,12 +60,12 @@ export const testCaseSchema = z.strictObject({
     outputs: z.record(z.string(), jsonValueSchema).optional(),
   }),
 });
-export type TestCase = z.infer<typeof testCaseSchema>;
+export type LegacyTestCase = z.infer<typeof legacyTestCaseSchema>;
 
-export const testSpecSchema = z.strictObject({
-  cases: z.array(testCaseSchema).max(20),
+export const legacyTestSpecSchema = z.strictObject({
+  cases: z.array(legacyTestCaseSchema).max(20),
 });
-export type TestSpec = z.infer<typeof testSpecSchema>;
+export type LegacyTestSpec = z.infer<typeof legacyTestSpecSchema>;
 
 export const flowSpecNodeSchema = z.strictObject({
   key: nodeKeySchema,
@@ -92,7 +96,8 @@ export const flowSpecDraftSchema = z.strictObject({
   description: displayText(10, 600),
   nodes: z.array(flowSpecNodeSchema).max(200),
   edges: z.array(flowSpecEdgeSchema).max(400),
-  tests: testSpecSchema,
+  /** Phase 3 only. From Phase 4 (D-102) optional and never read (contract section 7). */
+  tests: legacyTestSpecSchema.optional(),
 });
 export type FlowSpecDraft = z.infer<typeof flowSpecDraftSchema>;
 

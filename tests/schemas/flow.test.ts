@@ -84,8 +84,27 @@ describe("flow DTO schemas (contract section 6)", () => {
     expect(flowDetailSchema.safeParse({ ...detail, status: "done" }).success).toBe(false);
     expect(flowDetailSchema.safeParse({ ...detail, errorCode: "NOPE" }).success).toBe(false);
     expect(flowDetailSchema.safeParse({ ...detail, nodes: [{ ...detail.nodes[0], tier: 3 }] }).success).toBe(false);
+    // Phase 4: the Phase 3 summary shape alone no longer parses.
     expect(
       flowDetailSchema.safeParse({ ...detail, latestTestRun: { id: ID(5), level: "valid", passed: true, createdAt: detail.createdAt } }).success,
+    ).toBe(false);
+    expect(
+      flowDetailSchema.safeParse({
+        ...detail,
+        latestTestRun: {
+          id: ID(5),
+          level: "valid",
+          passed: true,
+          createdAt: detail.createdAt,
+          source: "generation",
+          error: null,
+          caseCount: 2,
+          failedCaseCount: 0,
+          coverage: { covered: 1, total: 2 },
+          problemCount: 0,
+          warningCount: 0,
+        },
+      }).success,
     ).toBe(true);
   });
 
@@ -102,8 +121,14 @@ describe("flow DTO schemas (contract section 6)", () => {
       createdAt: detail.createdAt,
       category: "other",
       size: null,
+      testLevel: null,
+      testPassed: null,
     };
     expect(flowSummarySchema.safeParse(summary).success).toBe(true);
+    expect(flowSummarySchema.safeParse({ ...summary, status: "ready", testLevel: "simulated", testPassed: true }).success).toBe(true);
+    expect(flowSummarySchema.safeParse({ ...summary, testLevel: "live" }).success).toBe(false);
+    expect(flowSummarySchema.safeParse({ ...summary, testLevel: undefined }).success).toBe(false);
+    expect(flowSummarySchema.safeParse({ ...summary, testPassed: undefined }).success).toBe(false);
     expect(flowsResponseSchema.safeParse({ flows: [summary] }).success).toBe(true);
     expect(flowsResponseSchema.safeParse({ flows: [{ ...summary, id: "1" }] }).success).toBe(false);
     expect(flowSummarySchema.safeParse({ ...summary, status: "ready", size: "advanced" }).success).toBe(true);
