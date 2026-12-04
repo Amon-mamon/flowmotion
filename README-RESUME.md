@@ -1,8 +1,26 @@
-# README-RESUME — where Flow Motion stopped (2026-12-03)
+# README-RESUME — where Flow Motion stopped (2026-12-05)
 
 Open this file first in a new Claude Code session, then paste the prompt at the bottom.
 
-## Where we are (2026-12-03) — START HERE NEXT SESSION
+## Where we are (2026-12-05) — START HERE NEXT SESSION
+
+**Paused at 57% weekly usage (owner pause line is 60%).** Resume after the weekly reset.
+
+**Done 2026-12-04/05:**
+- **Phase 4 test engine** (sample data from the app's field names, safe simulator for 32 nodes, S1/S3 checks, simulate step with feedback, Valid / Simulated, Test tab, result in Review before export); security fixes (5 s shared budget, size caps); confident Simulated wording (D-116).
+- **Phase 4b** n8n-style canvas with service logos (simple-icons 16.38.0) and the visible test replay (nodes light up, pulse on edges, controls).
+- **Phase 5a platforms:** analysis is platform-neutral; each recommendation shows "Builds in" (compatibility by our code); **Generate opens a platform pop-up** (D-126); **one active flow per platform per recommendation** (D-131); platform registry with n8n byte-identical; Make / Activepieces / Zapier shown as "Coming soon" (D-125). Reviews 0 high; mediums fixed. Owner ran both migrations (20261205000000, 20261205010000) and saw the pop-up.
+- Requirement D-132: every platform's export uses that platform's current official building blocks and must pass a real import-and-run test before it goes live.
+
+**NEXT:**
+1. **Monday: Docker.** Owner installs Docker Desktop (Mac, Apple chip). Run `npm run test:n8n-import`. Then **B10**: check the newest n8n release, regenerate the catalog, re-run the import test (stop and report if a node version/setting changes). Add the dev-only import-and-RUN check in a private test n8n (OQ-53 treated as yes; never user-facing).
+2. **Platforms, one at a time (owner on Claude Max; ~7-12% weekly each):** **Activepieces** first (open source, Docker-testable, proves the plug-in structure), then **Make** (owner needs a free Make account for import tests), then **Zapier as a guided build** (free Zapier account). Each follows the P6 checklist in contract section 11 Phase 5a. Ask the owner for /usage before each.
+3. Later: Flow updates (versions, Check for updates, notifications), live site (worker deploy + API key), pricing.
+
+**Workflow reminder:** OpenCode first for UI; its free quota has been exhausted most days, so the Claude frontend agent finishes (owner rule). Connecting OpenCode to a paid OpenRouter model would make it reliable.
+**Small open items:** S4R-1 (rare simulate/persist timing), OQ-48 (platform order wording), OQ-52; cross-spawn override on/after 2026-12-12 (D-89); landing L3 sections.
+
+## Where we were (2026-12-03)
 
 **Done 2026-12-03:**
 - BUG-1 fixed (owner's live n8n test: webhook payload must be `$json.body.…`), rule F13, D-91.
