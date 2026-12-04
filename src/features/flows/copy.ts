@@ -1,5 +1,6 @@
 import type { JobErrorCode } from "@/features/flows/schemas";
 import type { FlowSizeInfo } from "@/schemas/flow";
+import type { TestRunSource } from "@/schemas/test-run";
 
 /**
  * User-facing copy for the flow UI. Every string here is fixed by
@@ -70,6 +71,14 @@ export const FLOW_COPY = {
   fillInHeading: "Fill in after import",
   nothingToFillIn: "Nothing to fill in.",
   reviewCheckbox: "I understand what this flow does and what I need to set up in n8n.",
+  /** Phase 4 (D-106): the label when the last test found problems or could not finish. */
+  reviewCheckboxTestProblems:
+    "I understand what this flow does, what I need to set up in n8n, and that its last test found problems.",
+  // Review dialog "Test result" (Phase 4, design.md "Review dialog")
+  reviewTestHeading: "Test result",
+  reviewNotTested: "This flow has not been tested on mock data yet.",
+  reviewTestUnfinished: "The last test on mock data could not finish. The flow may not work as expected in n8n.",
+  openTestTab: "Open the Test tab",
   cancel: "Cancel",
   downloaded: "Downloaded. You can close this window.",
   download: "Download n8n JSON",
@@ -97,8 +106,45 @@ export const FLOW_COPY = {
 
   // Tabs and Setup guide (Phase 3d, design.md "Flow page")
   overviewTab: "Overview",
+  testTab: "Test",
   setupGuideTab: "Setup guide",
   tabsLabel: "Flow sections",
+
+  // Test tab (Phase 4, design.md "Test tab"; D-106, D-108)
+  testHeading: "Test this flow on mock data",
+  testBody:
+    "Flow Motion runs every step on sample data it builds from your app's field names. Nothing is sent, written, or called: each step shows what it would do.",
+  runTest: "Run test",
+  runTestAgain: "Run test again",
+  runTestPending: "Running…",
+  testLoadFailed: "Could not load the test result.",
+  notTestedYet: "Not tested yet.",
+  testLimit: "The test stopped because the flow made too much data in the simulation.",
+  testInternal: "The test could not finish. Try again.",
+  testRunFailed: "Could not run the test. Try again.",
+  notCheckedLabel: "Not checked by this test",
+  notCheckedBody: "Your real credentials and the values you fill in after import:",
+  branchesHeading: "Branches",
+  branchNotTested: "Not tested",
+  testCasesHeading: "Test cases",
+  casePassed: "Passed",
+  caseProblems: "Problems found",
+  caseStopped: " · Stopped on purpose",
+  sampleInputLabel: "Sample input",
+  showSampleInput: "Show sample input",
+  hideSampleInput: "Hide sample input",
+  stepRan: "Ran",
+  stepProblem: "Problem",
+  stepNotReached: "Not reached",
+  stepStopped: "Stopped on purpose",
+  nothingSent: "Nothing was sent.",
+  sampleRowsUsed: "Sample rows were used instead.",
+  showData: "Show data",
+  hideData: "Hide data",
+  previewNotKept: "Preview not kept for this step.",
+  previewCut: "Preview cut to 1,000 characters.",
+  /** Header text button that selects the Test tab (design.md "Flow page"). */
+  seeTheTest: "See the test",
   setupHeading: "Set up this flow in n8n",
   setupBody:
     "Follow these steps after you download the file. Flow Motion wrote them for the services this flow uses; it does not do them for you.",
@@ -241,4 +287,55 @@ export function setupUsedByText(labels: readonly string[]): string | null {
 /** exact (design.md, Phase 3d): the copy button's accessible name "Copy <value>". */
 export function setupCopyAriaLabel(value: string): string {
   return `Copy ${value}`;
+}
+
+/** exact (design.md, Phase 4): "Tested <relative date>" plus the automatic-run note. */
+export function testMetaText(relativeDate: string, source: TestRunSource): string {
+  const automatic = source === "generation" ? " · Run automatically when the flow was generated" : "";
+  return `Tested ${relativeDate}${automatic}`;
+}
+
+/** exact (design.md, Phase 4): the Branches header count "<covered> of <total> tested". */
+export function branchesCountText(covered: number, total: number): string {
+  return `${covered} of ${total} tested`;
+}
+
+/** exact (design.md, Phase 4): "<label> → <outputLabel>". */
+export function branchRowLabel(label: string, outputLabel: string): string {
+  return `${label} → ${outputLabel}`;
+}
+
+/** exact (design.md, Phase 4): "Tested in <case names joined ", ">". */
+export function branchTestedInText(caseNames: readonly string[]): string {
+  return `Tested in ${caseNames.join(", ")}`;
+}
+
+/** exact (design.md, Phase 4): "Items: <itemsIn> in, <itemsOut> out". */
+export function stepItemsText(itemsIn: number, itemsOut: number): string {
+  return `Items: ${itemsIn} in, ${itemsOut} out`;
+}
+
+/** exact (design.md, Phase 4): "Took: <labels joined ", ">" or "Took: none". */
+export function stepTookText(labels: readonly string[]): string {
+  return labels.length === 0 ? "Took: none" : `Took: ${labels.join(", ")}`;
+}
+
+/** exact (design.md, Phase 4): " (<count> times)" when an action would repeat. */
+export function actionCountText(count: number): string {
+  return ` (${count} times)`;
+}
+
+/** exact (design.md, Phase 4): "Input (<n> items)" / "Output (<n> items)" ("1 item"). */
+export function previewHeadingText(name: string, count: number): string {
+  return `${name} (${count} ${count === 1 ? "item" : "items"})`;
+}
+
+/** exact (design.md "Review dialog", Phase 4): a passing Valid run. */
+export function reviewTestPassedText(covered: number, total: number): string {
+  return `All test cases passed. ${covered} of ${total} branches were tested.`;
+}
+
+/** exact (design.md "Review dialog", Phase 4): a failing run with no run error. */
+export function reviewTestProblemsText(failedCaseCount: number, caseCount: number): string {
+  return `The last test on mock data found problems in ${failedCaseCount} of ${caseCount} test cases. The flow may not work as expected in n8n.`;
 }

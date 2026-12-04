@@ -6,28 +6,58 @@ import { FLOW_COPY, setupTabAriaLabel } from "@/features/flows/copy";
 import { cn } from "@/lib/utils";
 
 /**
- * Flow page tabs (docs/design.md "Flow page", Phase 3d, D-98): a WAI-ARIA tab
- * list with "Overview" and "Setup guide", no new component library. Only the
- * selected tab is in the tab order; Left / Right move and select, Home / End
- * jump.
+ * Flow page tabs (docs/design.md "Flow page", Phase 3d/4, D-98): a WAI-ARIA tab
+ * list with "Overview", "Test" and "Setup guide", no new component library.
+ * Only the selected tab is in the tab order; Left / Right move and select,
+ * Home / End jump.
  */
 
-export type FlowTab = "overview" | "setup";
+export type FlowTab = "overview" | "test" | "setup";
 
-const TABS: readonly FlowTab[] = ["overview", "setup"];
+const TABS: readonly FlowTab[] = ["overview", "test", "setup"];
 
 /**
- * Lets the review dialog's "Open the full setup guide" select the tab without
- * passing a callback through the export panel.
+ * Lets the header's "See the test" button and the review dialog's "Open the
+ * full setup guide" select a tab without passing a callback through every
+ * component.
  */
-const SetupTabContext = createContext<(() => void) | null>(null);
+const FlowTabContext = createContext<((tab: FlowTab) => void) | null>(null);
 
-export function SetupTabProvider({ onOpenSetup, children }: { onOpenSetup: () => void; children: ReactNode }) {
-  return <SetupTabContext.Provider value={onOpenSetup}>{children}</SetupTabContext.Provider>;
+export function FlowTabProvider({
+  onSelectTab,
+  children,
+}: {
+  onSelectTab: (tab: FlowTab) => void;
+  children: ReactNode;
+}) {
+  return <FlowTabContext.Provider value={onSelectTab}>{children}</FlowTabContext.Provider>;
+}
+
+export function useSelectFlowTab(): ((tab: FlowTab) => void) | null {
+  return useContext(FlowTabContext);
 }
 
 export function useOpenSetupTab(): (() => void) | null {
-  return useContext(SetupTabContext);
+  const select = useSelectFlowTab();
+  return select === null ? null : () => select("setup");
+}
+
+export function useOpenTestTab(): (() => void) | null {
+  const select = useSelectFlowTab();
+  return select === null ? null : () => select("test");
+}
+
+/** Kept for the review dialog's test harness; same store as `FlowTabProvider`. */
+export function SetupTabProvider({ onOpenSetup, children }: { onOpenSetup: () => void; children: ReactNode }) {
+  return (
+    <FlowTabProvider
+      onSelectTab={(tab) => {
+        if (tab === "setup") onOpenSetup();
+      }}
+    >
+      {children}
+    </FlowTabProvider>
+  );
 }
 
 export function FlowTabs({
@@ -98,7 +128,13 @@ export function FlowTabs({
                 : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
-            <span>{tab === "overview" ? FLOW_COPY.overviewTab : FLOW_COPY.setupGuideTab}</span>
+            <span>
+              {tab === "overview"
+                ? FLOW_COPY.overviewTab
+                : tab === "test"
+                  ? FLOW_COPY.testTab
+                  : FLOW_COPY.setupGuideTab}
+            </span>
             {tab === "setup" && setupCount !== null ? (
               <span className="text-xs text-muted-foreground tabular-nums" data-testid="setup-tab-count">
                 {setupCount.done}/{setupCount.total}

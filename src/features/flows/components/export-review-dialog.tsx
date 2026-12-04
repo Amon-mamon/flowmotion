@@ -2,7 +2,7 @@
 
 import { useMutation } from "@tanstack/react-query";
 import { DownloadIcon, InfoIcon, KeyRoundIcon, TriangleAlertIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,9 +13,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ApiError } from "@/features/api/client";
-import { useOpenSetupTab } from "@/features/flows/components/flow-tabs";
+import { useOpenSetupTab, useOpenTestTab } from "@/features/flows/components/flow-tabs";
+import { LevelBadge } from "@/features/flows/components/level-badge";
 import { SetupGuide } from "@/features/flows/components/setup-guide";
-import { FLOW_COPY, downloadErrorText, importNotVerifiedText } from "@/features/flows/copy";
+import {
+  FLOW_COPY,
+  downloadErrorText,
+  importNotVerifiedText,
+  reviewTestPassedText,
+  reviewTestProblemsText,
+} from "@/features/flows/copy";
 import { downloadFlowExport } from "@/features/flows/queries";
 import type { FlowDetail } from "@/features/flows/schemas";
 import { useSetupProgress } from "@/features/flows/setup-progress";
@@ -25,7 +32,67 @@ import { useSetupProgress } from "@/features/flows/setup-progress";
  * `FlowDetail`; the Phase 3d fields (`readiness`, `setupGuide`) are required,
  * and a null `setupGuide` falls back to "no guide".
  */
-type ReviewFlow = Pick<FlowDetail, "id" | "explanation" | "importVerified" | "n8nVersion" | "readiness" | "setupGuide">;
+type ReviewFlow = Pick<
+  FlowDetail,
+  "id" | "explanation" | "importVerified" | "n8nVersion" | "readiness" | "setupGuide" | "latestTestRun"
+>;
+
+type TestSummary = FlowDetail["latestTestRun"];
+
+/** A test notice: warning icon, no error styling (design.md "Review dialog"). */
+function TestNotice({ children }: { children: string }) {
+  return (
+    <div
+      role="note"
+      data-notice="review-test-problems"
+      className="flex items-start gap-2 rounded-lg border border-border bg-background p-3 text-sm"
+    >
+      <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <p className="break-words">{children}</p>
+    </div>
+  );
+}
+
+/**
+ * "Test result" (Phase 4, D-106): the latest test on mock data. "Open the Test
+ * tab" follows in every state except Simulated. A failing test never disables
+ * Download.
+ */
+function TestResultSection({ run, onOpenTestTab }: { run: TestSummary; onOpenTestTab: () => void }) {
+  let body: ReactNode;
+  if (run === null) {
+    body = <p className="text-sm">{FLOW_COPY.reviewNotTested}</p>;
+  } else if (run.error !== null) {
+    body = <TestNotice>{FLOW_COPY.reviewTestUnfinished}</TestNotice>;
+  } else if (!run.passed) {
+    body = <TestNotice>{reviewTestProblemsText(run.failedCaseCount, run.caseCount)}</TestNotice>;
+  } else if (run.level === "simulated") {
+    body = (
+      <div className="flex flex-col gap-1.5">
+        <LevelBadge level="simulated" />
+        <p className="text-sm break-words">{FLOW_COPY.simulatedSentence}</p>
+      </div>
+    );
+  } else {
+    body = <p className="text-sm">{reviewTestPassedText(run.coverage.covered, run.coverage.total)}</p>;
+  }
+  const simulated = run !== null && run.error === null && run.passed && run.level === "simulated";
+  return (
+    <section className="flex flex-col gap-2" data-section="review-test-result">
+      <SectionTitle>{FLOW_COPY.reviewTestHeading}</SectionTitle>
+      {body}
+      {simulated ? null : (
+        <button
+          type="button"
+          onClick={onOpenTestTab}
+          className="w-fit text-sm text-primary underline-offset-4 hover:underline"
+        >
+          {FLOW_COPY.openTestTab}
+        </button>
+      )}
+    </section>
+  );
+}
 
 function SectionTitle({ children }: { children: string }) {
   return <h3 className="text-sm font-medium">{children}</h3>;
@@ -59,6 +126,9 @@ function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }
   const setupGuide = flow.setupGuide;
   const progress = useSetupProgress(flow.id, setupGuide);
   const openSetupTab = useOpenSetupTab();
+  const openTestTab = useOpenTestTab();
+  const run = flow.latestTestRun;
+  const testFoundProblems = run !== null && !run.passed;
   const explanation = flow.explanation;
   const effects = explanation?.effects;
   const listsEmpty =
@@ -130,6 +200,14 @@ function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }
             )}
           </section>
 
+          <TestResultSection
+            run={run}
+            onOpenTestTab={() => {
+              onClose();
+              openTestTab?.();
+            }}
+          />
+
           {setupGuide !== null ? (
             <section className="flex flex-col gap-2" data-section="review-setup-guide">
               <SectionTitle>{FLOW_COPY.setupGuideTab}</SectionTitle>
@@ -191,7 +269,9 @@ function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }
           checked={confirmed}
           onChange={(event) => setConfirmed(event.target.checked)}
         />
-        <span className="break-words">{FLOW_COPY.reviewCheckbox}</span>
+        <span className="break-words">
+          {testFoundProblems ? FLOW_COPY.reviewCheckboxTestProblems : FLOW_COPY.reviewCheckbox}
+        </span>
       </label>
 
       {download.isError ? (

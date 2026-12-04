@@ -3,9 +3,14 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ExportReviewDialog } from "@/features/flows/components/export-review-dialog";
-import { SetupTabProvider } from "@/features/flows/components/flow-tabs";
+import { FlowTabProvider, SetupTabProvider } from "@/features/flows/components/flow-tabs";
 import {
+  bugSummary,
   guideFlow,
+  internalSummary,
+  limitSummary,
+  partialSummary,
+  simulatedSummary,
   minimalExplanation,
   minimalFlow,
   readyExplanation,
@@ -265,5 +270,112 @@ describe("ExportReviewDialog (design.md Phase 3c, D-76)", () => {
     expect(dialog.getByText("Fill in after import")).toBeInTheDocument();
     expect(dialog.queryByText("Setup guide")).not.toBeInTheDocument();
     expect(dialog.queryByRole("button", { name: "Open the full setup guide" })).not.toBeInTheDocument();
+  });
+});
+
+describe("ExportReviewDialog: Test result (design.md Phase 4, OC-20)", () => {
+  const shortLabel = "I understand what this flow does and what I need to set up in n8n.";
+  const longLabel =
+    "I understand what this flow does, what I need to set up in n8n, and that its last test found problems.";
+  const section = (dialog: ReturnType<typeof open>) =>
+    within(dialog.getByText("Test result").closest("section") as HTMLElement);
+
+  it("sits right after What it does outside n8n", () => {
+    const dialog = open();
+    const headings = dialog.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+    expect(headings.indexOf("Test result")).toBe(headings.indexOf("What it does outside n8n") + 1);
+  });
+
+  it("with no run shows the not-tested line, the link, and the short checkbox label", () => {
+    const dialog = open({ ...readyFlow, latestTestRun: null });
+    const result = section(dialog);
+    expect(result.getByText("This flow has not been tested on mock data yet.")).toBeInTheDocument();
+    expect(result.getByRole("button", { name: "Open the Test tab" })).toBeInTheDocument();
+    expect(dialog.getByRole("checkbox", { name: shortLabel })).toBeInTheDocument();
+  });
+
+  it("a simulated run shows the badge and the required sentence, with no link", () => {
+    const dialog = open({ ...readyFlow, latestTestRun: simulatedSummary });
+    const result = section(dialog);
+    expect(result.getByText("Simulated")).toBeInTheDocument();
+    expect(
+      result.getByText(
+        "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ.",
+      ),
+    ).toBeInTheDocument();
+    expect(result.queryByRole("button", { name: "Open the Test tab" })).not.toBeInTheDocument();
+    expect(dialog.getByRole("checkbox", { name: shortLabel })).toBeInTheDocument();
+  });
+
+  it("a passing Valid run shows the branch count and the link", () => {
+    const dialog = open({ ...readyFlow, latestTestRun: partialSummary });
+    const result = section(dialog);
+    expect(result.getByText("All test cases passed. 1 of 2 branches were tested.")).toBeInTheDocument();
+    expect(result.queryByText("Simulated")).not.toBeInTheDocument();
+    expect(result.getByRole("button", { name: "Open the Test tab" })).toBeInTheDocument();
+    expect(dialog.getByRole("checkbox", { name: shortLabel })).toBeInTheDocument();
+  });
+
+  it("a failing run shows the warning, the long label, and Download still works", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ name: "x", nodes: [] }), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Disposition": 'attachment; filename="flow.n8n.json"',
+          },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:flow"), revokeObjectURL: vi.fn() }));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const dialog = open({ ...readyFlow, latestTestRun: bugSummary });
+    const result = section(dialog);
+    const notice = result.getByRole("note");
+    expect(notice).toHaveAttribute("data-notice", "review-test-problems");
+    expect(notice).toHaveTextContent(
+      `The last test on mock data found problems in ${bugSummary.failedCaseCount} of ${bugSummary.caseCount} test cases. The flow may not work as expected in n8n.`,
+    );
+    expect(notice).not.toHaveClass("text-primary");
+    expect(result.getByRole("button", { name: "Open the Test tab" })).toBeInTheDocument();
+    expect(dialog.queryByRole("checkbox", { name: shortLabel })).not.toBeInTheDocument();
+
+    const download = dialog.getByRole("button", { name: "Download n8n JSON" });
+    expect(download).toBeDisabled();
+    fireEvent.click(dialog.getByRole("checkbox", { name: longLabel }));
+    expect(download).toBeEnabled();
+    fireEvent.click(download);
+    expect(await dialog.findByText("Downloaded. You can close this window.")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([limitSummary, internalSummary])("a run that could not finish shows its notice and the long label", (run) => {
+    const dialog = open({ ...readyFlow, latestTestRun: run });
+    const result = section(dialog);
+    expect(
+      result.getByText("The last test on mock data could not finish. The flow may not work as expected in n8n."),
+    ).toBeInTheDocument();
+    expect(result.getByRole("button", { name: "Open the Test tab" })).toBeInTheDocument();
+    expect(dialog.getByRole("checkbox", { name: longLabel })).toBeInTheDocument();
+  });
+
+  it("Open the Test tab closes the dialog and selects the tab through the provider", () => {
+    const onSelectTab = vi.fn();
+    const onOpenChange = vi.fn();
+    renderWithQuery(
+      <FlowTabProvider onSelectTab={onSelectTab}>
+        <ExportReviewDialog open onOpenChange={onOpenChange} flow={{ ...readyFlow, latestTestRun: bugSummary }} />
+      </FlowTabProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Open the Test tab" }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(onSelectTab).toHaveBeenCalledWith("test");
+  });
+
+  it("shows no Test result section when explanation is null", () => {
+    const dialog = open({ ...readyFlow, explanation: null, latestTestRun: bugSummary });
+    expect(dialog.queryByText("Test result")).not.toBeInTheDocument();
+    expect(dialog.getByRole("checkbox", { name: longLabel })).toBeInTheDocument();
   });
 });

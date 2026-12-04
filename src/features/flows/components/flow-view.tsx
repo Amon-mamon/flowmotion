@@ -16,10 +16,17 @@ import { readinessLine } from "@/features/automation/services";
 import { ExportPanel } from "@/features/flows/components/export-panel";
 import { FlowCanvas } from "@/features/flows/components/flow-canvas";
 import { FlowExplanationPanel } from "@/features/flows/components/flow-explanation-panel";
-import { FlowTabs, SetupTabProvider, type FlowTab } from "@/features/flows/components/flow-tabs";
+import {
+  FlowTabProvider,
+  FlowTabs,
+  useOpenTestTab,
+  useSelectFlowTab,
+  type FlowTab,
+} from "@/features/flows/components/flow-tabs";
 import { LevelBadge } from "@/features/flows/components/level-badge";
 import { NodeInspector } from "@/features/flows/components/node-inspector";
 import { SetupGuide } from "@/features/flows/components/setup-guide";
+import { TestPanel } from "@/features/flows/components/test-panel";
 import { FLOW_COPY, compatibleText, flowFailedMessage, sizeLine } from "@/features/flows/copy";
 import { useFlow } from "@/features/flows/queries";
 import type { FlowDetail } from "@/features/flows/schemas";
@@ -84,6 +91,9 @@ export function FlowView({ flowId, pollIntervalMs }: Props) {
 
 function FlowHeader({ flow }: { flow: FlowDetail }) {
   const compatible = compatibleText(flow.n8nVersion);
+  const openTest = useOpenTestTab();
+  const run = flow.latestTestRun;
+  const showSeeTheTest = run !== null && (run.error !== null || !run.passed);
   return (
     <header className="flex flex-col gap-3">
       <Link href={analysisHref(flow)} className={linkClass}>
@@ -119,6 +129,15 @@ function FlowHeader({ flow }: { flow: FlowDetail }) {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <LevelBadge level={flow.latestTestRun?.level ?? "valid"} />
             <p className="text-sm">{headerLevelSentence(flow.latestTestRun)}</p>
+            {showSeeTheTest && openTest !== null ? (
+              <button
+                type="button"
+                onClick={openTest}
+                className="w-fit text-sm text-primary underline-offset-4 hover:underline"
+              >
+                {FLOW_COPY.seeTheTest}
+              </button>
+            ) : null}
           </div>
           {compatible !== null ? <p className="text-sm text-muted-foreground">{compatible}</p> : null}
         </div>
@@ -169,17 +188,15 @@ function ReadyState({ flow }: { flow: FlowDetail }) {
   const clearSelection = useFlowCanvasStore((state) => state.clearSelection);
   const selectedNode = flow.nodes.find((node) => node.key === selectedNodeKey) ?? null;
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
+  const selectFlowTab = useSelectFlowTab();
   // R3d-6: the URL is the source of truth on every render, so browser
   // back/forward and links that change ?tab= keep the tab in sync.
-  const tab: FlowTab = searchParams.get("tab") === "setup" ? "setup" : "overview";
+  const param = searchParams.get("tab");
+  const tab: FlowTab = param === "setup" ? "setup" : param === "test" ? "test" : "overview";
   const progress = useSetupProgress(flow.id, flow.setupGuide);
 
-  // Selecting "Setup guide" sets ?tab=setup with router.replace and no scroll.
-  const selectTab = (next: FlowTab) => {
-    router.replace(next === "setup" ? `${pathname}?tab=setup` : pathname, { scroll: false });
-  };
+  // Selecting a tab sets ?tab=<tab> with router.replace and no scroll.
+  const selectTab = (next: FlowTab) => selectFlowTab?.(next);
 
   return (
     <>
@@ -201,6 +218,10 @@ function ReadyState({ flow }: { flow: FlowDetail }) {
             </p>
           )}
         </div>
+      ) : tab === "test" ? (
+        <div role="tabpanel" id="flow-panel-test" aria-labelledby="flow-tab-test" className="max-w-3xl">
+          <TestPanel flow={flow} />
+        </div>
       ) : (
         <div
           role="tabpanel"
@@ -208,13 +229,11 @@ function ReadyState({ flow }: { flow: FlowDetail }) {
           aria-labelledby="flow-tab-overview"
           className="flex flex-col gap-6"
         >
-          <SetupTabProvider onOpenSetup={() => selectTab("setup")}>
-            {flow.explanation !== null ? <FlowExplanationPanel explanation={flow.explanation} /> : null}
-            <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]" data-flow-state="ready">
-              <FlowCanvas flow={flow} />
-              <ExportPanel flow={flow} />
-            </div>
-          </SetupTabProvider>
+          {flow.explanation !== null ? <FlowExplanationPanel explanation={flow.explanation} /> : null}
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]" data-flow-state="ready">
+            <FlowCanvas flow={flow} />
+            <ExportPanel flow={flow} />
+          </div>
         </div>
       )}
       <NodeInspector
@@ -227,8 +246,13 @@ function ReadyState({ flow }: { flow: FlowDetail }) {
 }
 
 function FlowBody({ flow }: { flow: FlowDetail }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const selectTab = (tab: FlowTab) =>
+    router.replace(tab === "overview" ? pathname : `${pathname}?tab=${tab}`, { scroll: false });
+
   return (
-    <>
+    <FlowTabProvider onSelectTab={selectTab}>
       <FlowHeader flow={flow} />
       {flow.status === "generating" ? (
         <GeneratingState />
@@ -237,6 +261,6 @@ function FlowBody({ flow }: { flow: FlowDetail }) {
       ) : (
         <ReadyState flow={flow} />
       )}
-    </>
+    </FlowTabProvider>
   );
 }

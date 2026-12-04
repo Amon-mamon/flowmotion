@@ -18,7 +18,8 @@ const nav = vi.hoisted(() => {
   // router.replace updates the mocked search params, so the component re-renders
   // from the URL like it does in the app (R3d-6).
   state.replace.mockImplementation((url: string) => {
-    state.search = url.includes("?tab=setup") ? "tab=setup" : "";
+    const query = url.split("?")[1] ?? "";
+    state.search = query;
     listeners.forEach((listener) => listener());
   });
   return state;
@@ -36,6 +37,7 @@ vi.mock("next/navigation", async () => {
 import { FlowView } from "@/features/flows/components/flow-view";
 import {
   ALL_WARNINGS,
+  bugRun,
   bugSummary,
   failedFlows,
   generatingFlow,
@@ -46,11 +48,13 @@ import {
   partialSummary,
   readyExplanation,
   readyFlow,
+  simulatedRun,
   simulatedSummary,
   verifiedFlow,
 } from "@/features/flows/fixtures";
 import { JOB_ERROR_CODES, type FlowDetail, type JobErrorCode } from "@/features/flows/schemas";
 import { fail, mockFetch, renderWithQuery } from "@/features/test-utils/render";
+import type { TestRun } from "@/schemas/test-run";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
 
 afterEach(() => {
@@ -64,13 +68,23 @@ afterEach(() => {
 });
 
 type ExportRoute = () => Response | Promise<Response>;
+type TestRoute = TestRun | null | "error";
 
-/** Serves `GET /api/flows/:id` (envelope) and optionally the export route (raw file or envelope error). */
-function serve(flow: FlowDetail, exportRoute?: ExportRoute) {
+/** Serves `GET /api/flows/:id` (envelope), the export route, and the test route. */
+function serve(flow: FlowDetail, exportRoute?: ExportRoute, testRun: TestRoute = null) {
   const fn = vi.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `/api/flows/${flow.id}`) {
       return new Response(JSON.stringify({ ok: true, data: flow }), { status: 200 });
+    }
+    if (url === `/api/flows/${flow.id}/test`) {
+      if (testRun === "error") {
+        return new Response(
+          JSON.stringify({ ok: false, error: { code: "INTERNAL", message: "boom" } }),
+          { status: 500 },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true, data: { testRun } }), { status: 200 });
     }
     if (url === `/api/flows/${flow.id}/export` && exportRoute) return exportRoute();
     return new Response(JSON.stringify({ ok: false, error: { code: "NOT_FOUND", message: "no route" } }), {
@@ -680,6 +694,7 @@ describe("FlowView: export panel", () => {
 
 describe("FlowView: tabs and the Setup guide tab (Phase 3d)", () => {
   const setupTab = () => screen.getByRole("tab", { name: /^Setup guide/ });
+  const testTab = () => screen.getByRole("tab", { name: "Test" });
   const overviewTab = () => screen.getByRole("tab", { name: "Overview" });
   const tabCount = () => screen.getByTestId("setup-tab-count");
 
@@ -777,10 +792,16 @@ describe("FlowView: tabs and the Setup guide tab (Phase 3d)", () => {
 
     overviewTab().focus();
     fireEvent.keyDown(overviewTab(), { key: "ArrowRight" });
+    expect(testTab()).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(testTab());
+
+    fireEvent.keyDown(testTab(), { key: "ArrowRight" });
     expect(setupTab()).toHaveAttribute("aria-selected", "true");
     expect(document.activeElement).toBe(setupTab());
 
     fireEvent.keyDown(setupTab(), { key: "ArrowLeft" });
+    expect(testTab()).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(testTab(), { key: "ArrowLeft" });
     expect(overviewTab()).toHaveAttribute("aria-selected", "true");
     expect(document.activeElement).toBe(overviewTab());
 
@@ -880,6 +901,92 @@ describe("FlowView: tabs and the Setup guide tab (Phase 3d)", () => {
     fireEvent.click(setupTab());
     expect(screen.getByText("Used by <b>Send receipt</b>")).toBeInTheDocument();
     expect(document.querySelector("b")).toBeNull();
+  });
+});
+
+describe("FlowView: Test tab (Phase 4, D-106/D-108)", () => {
+  const testTab = () => screen.getByRole("tab", { name: "Test" });
+  const overviewTab = () => screen.getByRole("tab", { name: "Overview" });
+  const setupTab = () => screen.getByRole("tab", { name: /^Setup guide/ });
+  const testCalls = (fetchMock: ReturnType<typeof serve>, flow: FlowDetail) =>
+    fetchMock.mock.calls.filter(([url]) => url === `/api/flows/${flow.id}/test`).length;
+
+  it("shows Overview, Test and Setup guide in that order", async () => {
+    serve(guideFlow);
+    view(guideFlow);
+    await screen.findByRole("region", { name: "Flow canvas" });
+    expect(screen.getAllByRole("tab").map((tab) => tab.querySelector("span")?.textContent)).toEqual([
+      "Overview",
+      "Test",
+      "Setup guide",
+    ]);
+  });
+
+  it("opens the Test tab from ?tab=test", async () => {
+    nav.search = "tab=test";
+    serve(guideFlow, undefined, simulatedRun);
+    view(guideFlow);
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Test this flow on mock data" }),
+    ).toBeInTheDocument();
+    expect(testTab()).toHaveAttribute("aria-selected", "true");
+    expect(overviewTab()).toHaveAttribute("aria-selected", "false");
+  });
+
+  it("makes no test request until the Test tab is first shown", async () => {
+    const fetchMock = serve(guideFlow, undefined, simulatedRun);
+    view(guideFlow);
+    await screen.findByRole("region", { name: "Flow canvas" });
+    expect(testCalls(fetchMock, guideFlow)).toBe(0);
+
+    fireEvent.click(testTab());
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Test this flow on mock data" }),
+    ).toBeInTheDocument();
+    expect(nav.replace).toHaveBeenCalledWith("/flows/flow?tab=test", { scroll: false });
+    await waitFor(() => expect(testCalls(fetchMock, guideFlow)).toBe(1));
+    expect(await screen.findByText("All 2 test cases passed.")).toBeInTheDocument();
+  });
+
+  it("the header See the test button selects the Test tab for a failing run", async () => {
+    const flow = { ...readyFlow, latestTestRun: bugSummary };
+    serve(flow, undefined, bugRun);
+    view(flow);
+    fireEvent.click(await screen.findByRole("button", { name: "See the test" }));
+    await waitFor(() => expect(testTab()).toHaveAttribute("aria-selected", "true"));
+    expect(
+      await screen.findByRole("heading", { level: 2, name: "Test this flow on mock data" }),
+    ).toBeInTheDocument();
+    expect(nav.replace).toHaveBeenCalledWith("/flows/flow?tab=test", { scroll: false });
+  });
+
+  it("a passing run has no See the test button", async () => {
+    const flow = { ...readyFlow, latestTestRun: simulatedSummary };
+    serve(flow);
+    view(flow);
+    await screen.findByTestId("flow-level");
+    expect(screen.queryByRole("button", { name: "See the test" })).not.toBeInTheDocument();
+  });
+
+  it("shows the load error and Try again when the test request fails", async () => {
+    nav.search = "tab=test";
+    serve(guideFlow, undefined, "error");
+    view(guideFlow);
+    expect(await screen.findByText("Could not load the test result.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("the Test tab and the Setup guide tab swap cleanly", async () => {
+    serve(guideFlow, undefined, simulatedRun);
+    view(guideFlow);
+    await screen.findByRole("region", { name: "Flow canvas" });
+    fireEvent.click(testTab());
+    await screen.findByRole("heading", { level: 2, name: "Test this flow on mock data" });
+    expect(screen.queryByRole("region", { name: "Flow canvas" })).not.toBeInTheDocument();
+
+    fireEvent.click(setupTab());
+    expect(screen.getByRole("heading", { level: 2, name: "Set up this flow in n8n" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2, name: "Test this flow on mock data" })).not.toBeInTheDocument();
   });
 });
 

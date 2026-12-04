@@ -31,7 +31,7 @@ function Group({ id, title, children }: { id: string; title: string; children: R
 export function ExportPanel({
   flow,
 }: {
-  flow: Pick<FlowDetail, "id" | "checklist" | "importVerified" | "n8nVersion" | "explanation" | "readiness" | "setupGuide">;
+  flow: Pick<FlowDetail, "id" | "checklist" | "importVerified" | "n8nVersion" | "explanation" | "readiness" | "setupGuide" | "latestTestRun">;
 }) {
   const checklist = flow.checklist ?? EMPTY_CHECKLIST;
   const [reviewOpen, setReviewOpen] = useState(false);

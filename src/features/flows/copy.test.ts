@@ -2,12 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import {
   FLOW_COPY,
+  actionCountText,
+  branchRowLabel,
+  branchTestedInText,
+  branchesCountText,
   compatibleText,
   credentialText,
   downloadErrorText,
   flowFailedMessage,
   importNotVerifiedText,
   majorMinor,
+  previewHeadingText,
+  reviewTestPassedText,
+  reviewTestProblemsText,
   setupAllDoneText,
   setupCopyAriaLabel,
   setupProgressText,
@@ -15,6 +22,9 @@ import {
   setupTabAriaLabel,
   setupUsedByText,
   sizeLine,
+  stepItemsText,
+  stepTookText,
+  testMetaText,
   usedByText,
 } from "@/features/flows/copy";
 import type { JobErrorCode } from "@/features/flows/schemas";
@@ -100,8 +110,42 @@ describe("flow copy (design.md exact strings)", () => {
       cancel: "Cancel",
       downloaded: "Downloaded. You can close this window.",
       overviewTab: "Overview",
+      testTab: "Test",
       setupGuideTab: "Setup guide",
       tabsLabel: "Flow sections",
+      testHeading: "Test this flow on mock data",
+      testBody:
+        "Flow Motion runs every step on sample data it builds from your app's field names. Nothing is sent, written, or called: each step shows what it would do.",
+      runTest: "Run test",
+      runTestAgain: "Run test again",
+      runTestPending: "Running…",
+      testLoadFailed: "Could not load the test result.",
+      notTestedYet: "Not tested yet.",
+      testLimit: "The test stopped because the flow made too much data in the simulation.",
+      testInternal: "The test could not finish. Try again.",
+      testRunFailed: "Could not run the test. Try again.",
+      notCheckedLabel: "Not checked by this test",
+      notCheckedBody: "Your real credentials and the values you fill in after import:",
+      branchesHeading: "Branches",
+      branchNotTested: "Not tested",
+      testCasesHeading: "Test cases",
+      casePassed: "Passed",
+      caseProblems: "Problems found",
+      caseStopped: " · Stopped on purpose",
+      sampleInputLabel: "Sample input",
+      showSampleInput: "Show sample input",
+      hideSampleInput: "Hide sample input",
+      stepRan: "Ran",
+      stepProblem: "Problem",
+      stepNotReached: "Not reached",
+      stepStopped: "Stopped on purpose",
+      nothingSent: "Nothing was sent.",
+      sampleRowsUsed: "Sample rows were used instead.",
+      showData: "Show data",
+      hideData: "Hide data",
+      previewNotKept: "Preview not kept for this step.",
+      previewCut: "Preview cut to 1,000 characters.",
+      seeTheTest: "See the test",
       setupHeading: "Set up this flow in n8n",
       setupBody:
         "Follow these steps after you download the file. Flow Motion wrote them for the services this flow uses; it does not do them for you.",
@@ -193,5 +237,42 @@ describe("flow copy (design.md exact strings)", () => {
     expect(setupUsedByText(["Send receipt", "Notify team"])).toBe("Used by Send receipt, Notify team");
     expect(setupUsedByText([])).toBeNull();
     expect(setupCopyAriaLabel("YOUR_SLACK_CHANNEL")).toBe("Copy YOUR_SLACK_CHANNEL");
+  });
+
+  it("Test tab lines (design.md, Phase 4)", () => {
+    expect(testMetaText("3 hours ago", "user")).toBe("Tested 3 hours ago");
+    expect(testMetaText("just now", "generation")).toBe(
+      "Tested just now · Run automatically when the flow was generated",
+    );
+    expect(branchesCountText(1, 2)).toBe("1 of 2 tested");
+    expect(branchRowLabel("Is paid order", "true")).toBe("Is paid order → true");
+    expect(branchTestedInText(["Sample run", "Is paid order: false"])).toBe(
+      "Tested in Sample run, Is paid order: false",
+    );
+    expect(stepItemsText(1, 0)).toBe("Items: 1 in, 0 out");
+    expect(stepTookText(["true"])).toBe("Took: true");
+    expect(stepTookText(["true", "false"])).toBe("Took: true, false");
+    expect(stepTookText([])).toBe("Took: none");
+    expect(actionCountText(3)).toBe(" (3 times)");
+    expect(previewHeadingText("Input", 1)).toBe("Input (1 item)");
+    expect(previewHeadingText("Output", 2)).toBe("Output (2 items)");
+  });
+});
+
+describe("review dialog test result copy (design.md Phase 4, OC-20)", () => {
+  it("is exact", () => {
+    expect(FLOW_COPY.reviewTestHeading).toBe("Test result");
+    expect(FLOW_COPY.reviewNotTested).toBe("This flow has not been tested on mock data yet.");
+    expect(FLOW_COPY.reviewTestUnfinished).toBe(
+      "The last test on mock data could not finish. The flow may not work as expected in n8n.",
+    );
+    expect(FLOW_COPY.openTestTab).toBe("Open the Test tab");
+    expect(FLOW_COPY.reviewCheckboxTestProblems).toBe(
+      "I understand what this flow does, what I need to set up in n8n, and that its last test found problems.",
+    );
+    expect(reviewTestPassedText(1, 2)).toBe("All test cases passed. 1 of 2 branches were tested.");
+    expect(reviewTestProblemsText(1, 3)).toBe(
+      "The last test on mock data found problems in 1 of 3 test cases. The flow may not work as expected in n8n.",
+    );
   });
 });

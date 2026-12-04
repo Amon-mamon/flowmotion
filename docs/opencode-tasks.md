@@ -284,6 +284,25 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 
 **Coordinator review (2026-12-04):** accepted. Every changed file is on the contract list; no HTML injection; 653 frontend tests pass. Model: `opencode/deepseek-v4.1-flash-free`.
 
+### OC-19 · Phase 4: Test tab · status: accepted
+**Goal:** the flow page gets a "Test" tab: "Run test" button, each test case as a card with its steps (✓/✗/not reached), what each step would send/write/call, data previews, problems and warnings, branch coverage, and expected-setup items shown neutrally.
+**Read first:** `AGENTS.md`; `docs/contract.md` section 11 "Phase 4", the **OC-19** item (read every line: exact files, copy and tests); section 6 Phase 4 DTOs; `docs/testing.md`; `docs/design.md` Phase 4 Test tab; `src/schemas/test-run.ts`; OC-18's `src/features/flows/{queries,test-run-format}.ts` and `components/level-badge.tsx` (reuse unchanged); `src/features/flows/components/{flow-tabs,flow-view,setup-guide}.tsx`.
+**Files you may change:** exactly the "Files you may change" list of OC-19 in the contract, plus `docs/opencode-tasks.md` (only the Report and status of OC-19).
+**Do:** everything the contract's OC-19 item says, literally, with the exact copy from `design.md`. All API text renders as React text only.
+**Acceptance checks:** every test the contract names for OC-19 exists and passes; only the listed files changed; `npm run typecheck`, `npm run lint`, `npx vitest run src/features`, `npm run build` pass. (Backend tests may fail while the backend round runs; report, do not touch.)
+**Report (finished by Claude frontend: OpenCode quota ran out mid-task, 2026-12-04):**
+- Changed: OpenCode built most of it; Claude reviewed it against the contract and design.md and finished it. Tabs are "Overview", "Test", "Setup guide" with `?tab=test`; `FlowTabProvider` / `useSelectFlowTab` / `useOpenTestTab` / `useOpenSetupTab` now wrap the whole flow body (header + tabs), so the header "See the test" button (failed or errored run) and OC-20 can select a tab; `SetupTabProvider` stays as a thin wrapper. `TestPanel` loads `GET /api/flows/:id/test` only when the tab is shown and covers the summary card, result line, coverage line, Simulated wording (simulated only), meta line, "Not checked by this test", Branches, and Test cases. `TestCaseCard` covers per-step rows, actions, problems, "Show data", and "Show sample input". Claude's fixes: the failing test (the header query looked for "Sample run" after the case was renamed to `<script>`); a passed case header now uses circle-check; steps are sorted by `position`; POST errors show directly under the button; "Not tested yet." no longer shows when the GET failed.
+- Files touched: `src/features/flows/components/{flow-tabs,flow-view,test-panel,test-case-card}.tsx`, `{flow-view,test-panel,test-case-card}.test.tsx`, `src/features/flows/{copy,copy.test}.ts`. `fixtures.ts` unchanged.
+- Checks: `npm run typecheck` pass; `npm run lint` pass; full `npx vitest run` pass (130 files, 2824 tests, 92 skipped); `npm run build` pass. Tests stay on `fetch` stubs with section 6 envelopes. In one earlier full run the backend timing test `tests/lib/security/secret-scanner-d48.test.ts` ("&key= + one long value") timed out at 1.49 s under load. It passes alone and in the final full run.
+- Questions: none.
+
+### OC-20 · Phase 4: test result in "Review before export" · status: accepted
+**Report (finished by Claude frontend: OpenCode quota, 2026-12-04):**
+- Changed: `ExportReviewDialog` gets the "Test result" section right after "What it does outside n8n" (only inside the explanation block, like the other sections). No run shows "This flow has not been tested on mock data yet."; simulated shows `LevelBadge` + the required sentence and no link; passed Valid shows "All test cases passed. <covered> of <total> branches were tested."; failed shows a warning-icon notice (no error styling) with the problems sentence; a run error shows the same notice style with the could-not-finish sentence. "Open the Test tab" (every state except simulated) closes the dialog and selects the tab through `useOpenTestTab`. When `latestTestRun` is not null and not passed, the checkbox uses the longer D-106 label. Download is never disabled by the test.
+- Files touched: `src/features/flows/components/export-review-dialog.tsx`, `export-review-dialog.test.tsx`, `src/features/flows/copy.ts`, `copy.test.ts`.
+- Checks: as OC-19 (same final run). New tests: every summary state's exact copy, section order, the link and provider call, the long label, Download working after ticking it with a failing run, no section when `explanation` is null; the Phase 3c / 3d dialog tests are unchanged and pass.
+- Questions: `export-panel.tsx` (not in OC-20's list) narrows its `flow` prop with a `Pick` that has no `latestTestRun`, so the dialog's `ReviewFlow` types the field as optional (`?? null`). At runtime the full `FlowDetail` is passed, so it works. Suggested follow-up: add `"latestTestRun"` to that `Pick` and make the field required in the dialog.
+
 <!--
 Template (the coordinator copies this for each task):
 
