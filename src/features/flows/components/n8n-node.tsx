@@ -1,11 +1,11 @@
 "use client";
 
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { KeyRoundIcon, ZapIcon } from "lucide-react";
+import { CheckIcon, KeyRoundIcon, OctagonIcon, XIcon, ZapIcon } from "lucide-react";
 import { Fragment } from "react";
 
 import { ServiceLogo } from "@/features/flows/components/service-logo";
-import { FLOW_COPY } from "@/features/flows/copy";
+import { FLOW_COPY, runStateSrText } from "@/features/flows/copy";
 import {
   handleOffset,
   outputLabel,
@@ -15,8 +15,29 @@ import {
   type FlowCanvasNode,
 } from "@/features/flows/graph";
 import { nodeSize } from "@/features/flows/canvas-style";
+import type { NodeRunState } from "@/features/flows/replay/machine";
 import { cn } from "@/lib/utils";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
+
+/** Replay badge at the tile's top-right corner (design.md "Test replay"); decorative, the sr-only word carries it. */
+function RunBadge({ state }: { state: NodeRunState }) {
+  if (state !== "passed" && state !== "failed" && state !== "stopped") return null;
+  const Icon = state === "passed" ? CheckIcon : state === "failed" ? XIcon : OctagonIcon;
+  return (
+    <span
+      aria-hidden="true"
+      data-run-badge={state}
+      className={cn(
+        "fm-replay-badge absolute -top-1.5 -right-1.5 flex size-[18px] items-center justify-center rounded-full border",
+        state === "failed"
+          ? "border-primary bg-primary text-primary-foreground"
+          : "border-foreground bg-surface text-foreground",
+      )}
+    >
+      <Icon className="size-3" strokeWidth={2.5} />
+    </span>
+  );
+}
 
 /**
  * n8n-style node (design.md "Canvas (n8n style)", D-111): a rounded-square
@@ -25,15 +46,30 @@ import { useFlowCanvasStore } from "@/stores/flow-canvas";
  * Motion's palette only. The tile is a real button, so nodes are reachable
  * with Tab in graph order and Enter or Space opens the inspector. Every string
  * from the flow is rendered as plain text.
+ *
+ * In replay mode (`data.replay`, OC-23) the tile shows its run state
+ * (`data-run-state`, sr-only word, glow, badge, faded) and a click or Enter /
+ * Space calls `onSelect` instead of opening the inspector.
  */
 export function N8nNode({ data }: NodeProps<FlowCanvasNode>) {
-  const { node } = data;
+  const { node, replay } = data;
   const { width, height } = nodeSize("n8n", node);
-  const selected = useFlowCanvasStore((state) => state.selectedNodeKey === node.key);
+  const inspectorSelected = useFlowCanvasStore((state) => state.selectedNodeKey === node.key);
   const selectNode = useFlowCanvasStore((state) => state.selectNode);
+  const runState = replay?.visual.state;
+  const current = replay?.visual.current ?? false;
+  const selected = replay === undefined && inspectorSelected;
+  const accentBorder = selected || runState === "running" || runState === "failed";
+  const activate = () => (replay === undefined ? selectNode(node.key) : replay.onSelect(node.key));
+  const srWord = runState === undefined ? null : runStateSrText(runState);
 
   return (
-    <div className="relative" style={{ width, height }} data-node-key={node.key}>
+    <div
+      className={cn("relative transition-opacity duration-150", runState === "faded" && "opacity-35")}
+      style={{ width, height }}
+      data-node-key={node.key}
+      data-run-state={runState}
+    >
       {Array.from({ length: node.inputs }, (_, i) => (
         <Handle
           key={targetHandleId(i)}
@@ -47,22 +83,26 @@ export function N8nNode({ data }: NodeProps<FlowCanvasNode>) {
       ))}
       <button
         type="button"
-        aria-haspopup="dialog"
-        aria-expanded={selected}
+        aria-haspopup={replay === undefined ? "dialog" : undefined}
+        aria-expanded={replay === undefined ? selected : undefined}
+        aria-current={current ? "step" : undefined}
         data-selected={selected ? "true" : undefined}
+        data-current={current ? "true" : undefined}
         data-trigger={node.isTrigger ? "true" : undefined}
-        onClick={() => selectNode(node.key)}
+        onClick={activate}
         onKeyDown={(event) => {
-          // Explicit so Enter and Space always open the inspector, whatever the canvas does with keys.
+          // Explicit so Enter and Space always act, whatever the canvas does with keys.
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
-            selectNode(node.key);
+            activate();
           }
         }}
         className={cn(
           "nodrag nopan relative flex size-full cursor-pointer items-center justify-center rounded-xl bg-surface text-foreground transition-colors hover:bg-surface-2",
           node.isTrigger && "rounded-l-[32px]",
-          selected ? "border-2 border-primary" : "border border-border-hover",
+          accentBorder ? "border-2 border-primary" : "border border-border-hover",
+          runState === "running" && "fm-replay-running",
+          current && "outline-2 outline-offset-2 outline-primary outline-solid",
         )}
       >
         {/* Name first, so the accessible name starts with the label. */}
@@ -71,6 +111,12 @@ export function N8nNode({ data }: NodeProps<FlowCanvasNode>) {
           <span className="w-full truncate font-mono text-[11px] text-muted-foreground">
             {shortNodeType(node.nodeType)}
           </span>
+          {runState === "failed" ? (
+            // Visible word for sighted users; the sr-only word below carries it for screen readers.
+            <span aria-hidden="true" data-run-problem="true" className="text-[11px] leading-4 text-primary">
+              {FLOW_COPY.stepProblem}
+            </span>
+          ) : null}
         </span>
         <ServiceLogo
           nodeType={node.nodeType}
@@ -95,6 +141,12 @@ export function N8nNode({ data }: NodeProps<FlowCanvasNode>) {
             <span className="sr-only">{FLOW_COPY.needsCredentialSr}</span>
           </span>
         ) : null}
+        {runState === undefined ? null : <RunBadge state={runState} />}
+        {srWord === null ? null : (
+          <span className="sr-only" data-run-sr="true">
+            {srWord}
+          </span>
+        )}
       </button>
       {Array.from({ length: node.outputs }, (_, i) => {
         const label = outputLabel(node, i);

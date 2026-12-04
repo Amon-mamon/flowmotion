@@ -13,6 +13,13 @@ import {
   importNotVerifiedText,
   majorMinor,
   previewHeadingText,
+  replayCaseOptionText,
+  replayFinishedAnnouncement,
+  replayProgressText,
+  replayStepAnnouncement,
+  replayStepRowText,
+  replaySummaryText,
+  runStateSrText,
   reviewTestPassedText,
   reviewTestProblemsText,
   setupAllDoneText,
@@ -275,6 +282,69 @@ describe("review dialog test result copy (design.md Phase 4, OC-20)", () => {
     expect(reviewTestPassedText(1, 2)).toBe("All test cases passed. 1 of 2 branches were tested.");
     expect(reviewTestProblemsText(1, 3)).toBe(
       "The last test on mock data found problems in 1 of 3 test cases. The flow may not work as expected in n8n.",
+    );
+  });
+});
+
+describe("test replay copy (design.md Phase 4b, OC-23 / OC-24)", () => {
+  it("node run-state words (sr-only)", () => {
+    expect(runStateSrText("neutral")).toBeNull();
+    expect(runStateSrText("waiting")).toBe("Waiting");
+    expect(runStateSrText("running")).toBe("Running");
+    expect(runStateSrText("passed")).toBe("Ran");
+    expect(runStateSrText("failed")).toBe("Problem");
+    expect(runStateSrText("stopped")).toBe("Stopped on purpose");
+    expect(runStateSrText("faded")).toBe("Not reached");
+  });
+
+  it("replay section fixed strings", () => {
+    expect(FLOW_COPY).toMatchObject({
+      replayHeading: "Replay of the test run",
+      replayBody:
+        "This replays the stored test step by step on the canvas. Each step appears once, in canvas order, with the data it got and what it would do. Nothing is sent, written, or called.",
+      replayReducedMotion:
+        "Animation is off because your device asks for reduced motion. Press Replay, then Next step, to go through the test one step at a time.",
+      replayControls: "Replay controls",
+      replayCaseLabel: "Test case",
+      replayPlay: "Play",
+      replayPause: "Pause",
+      replayNext: "Next step",
+      replayRestart: "Replay",
+      replaySpeed: "Speed",
+      replaySpeed1: "1x",
+      replaySpeed2: "2x",
+      replayFinished: "Finished",
+      replayStepDetails: "Step details",
+      replayRunningStep: "Running this step…",
+      replayNotReached: "This step was not reached in this test case.",
+      replayFinishedHeading: "Replay finished",
+      replaySelectHint: "Select any step on the canvas to see its data.",
+      replaySteps: "Steps",
+    });
+  });
+
+  it("progress, case options, step rows, and announcements", () => {
+    expect(replayProgressText(2, 5)).toBe("Step 2 of 5");
+    expect(replayCaseOptionText("Sample run", true)).toBe("Sample run · Passed");
+    expect(replayCaseOptionText("Is paid order: false", false)).toBe("Is paid order: false · Problems found");
+    expect(replayStepRowText(3, "Send receipt")).toBe("3. Send receipt");
+    expect(replayStepAnnouncement(1, 3, "Order webhook", "Ran")).toBe("Step 1 of 3, Order webhook: Ran.");
+    expect(replayFinishedAnnouncement("All 3 steps that ran passed.")).toBe(
+      "Replay finished. All 3 steps that ran passed.",
+    );
+  });
+
+  it("end summary sentences with singular forms", () => {
+    const base = { passed: true, ran: 3, failed: 0, stoppedAt: null, notReached: 0 };
+    expect(replaySummaryText(base)).toBe("All 3 steps that ran passed.");
+    expect(replaySummaryText({ ...base, ran: 1 })).toBe("The 1 step that ran passed.");
+    expect(replaySummaryText({ ...base, passed: false, failed: 1 })).toBe("1 of 3 steps found a problem.");
+    expect(replaySummaryText({ ...base, passed: false, failed: 2 })).toBe("2 of 3 steps found problems.");
+    expect(replaySummaryText({ ...base, stoppedAt: "Reject order", notReached: 1 })).toBe(
+      "All 3 steps that ran passed. The flow stopped on purpose at Reject order. 1 step was not reached.",
+    );
+    expect(replaySummaryText({ ...base, notReached: 2 })).toBe(
+      "All 3 steps that ran passed. 2 steps were not reached.",
     );
   });
 });

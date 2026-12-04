@@ -1,119 +1,32 @@
 "use client";
 
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  CircleAlertIcon,
-  CircleCheckIcon,
-  CornerUpLeftIcon,
-  DatabaseIcon,
-  GlobeIcon,
-  InfoIcon,
-  MinusIcon,
-  OctagonAlertIcon,
-  SendIcon,
-  Table2Icon,
-  XCircleIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronDownIcon, CircleCheckIcon, XCircleIcon } from "lucide-react";
 import { useState } from "react";
 
 import {
-  FLOW_COPY,
-  actionCountText,
-  previewHeadingText,
-  stepItemsText,
-  stepTookText,
-} from "@/features/flows/copy";
+  ActionBox,
+  BRANCH_NODE_TYPES,
+  Preview,
+  ProblemList,
+  STEP_STATUS_ICON,
+  STEP_STATUS_LABEL,
+  stepStatusIconClass,
+} from "@/features/flows/components/step-details";
+import { FLOW_COPY, previewHeadingText, stepItemsText, stepTookText } from "@/features/flows/copy";
 import { shortNodeType } from "@/features/flows/node-type";
-import type { DataPreview, StepAction, TestCaseResult, TestStepResult } from "@/schemas/test-run";
+import type { TestCaseResult, TestStepResult } from "@/schemas/test-run";
 import { cn } from "@/lib/utils";
 
 /**
  * One test case on the flow page's Test tab (docs/design.md "Test tab",
  * Phase 4). Every server string is rendered as plain text; the status icons are
- * decorative and always carry a word.
+ * decorative and always carry a word. `Preview`, `ActionBox`, and the problems
+ * list live in `step-details.tsx` (shared with the replay side panel).
  */
-
-const STATUS_ICON: Readonly<Record<TestStepResult["status"], LucideIcon>> = {
-  passed: CheckIcon,
-  failed: XCircleIcon,
-  not_reached: MinusIcon,
-  stopped: OctagonAlertIcon,
-};
-
-const STATUS_LABEL: Readonly<Record<TestStepResult["status"], string>> = {
-  passed: FLOW_COPY.stepRan,
-  failed: FLOW_COPY.stepProblem,
-  not_reached: FLOW_COPY.stepNotReached,
-  stopped: FLOW_COPY.stepStopped,
-};
-
-const ACTION_ICON: Readonly<Record<StepAction["kind"], LucideIcon>> = {
-  send: SendIcon,
-  write: DatabaseIcon,
-  read: Table2Icon,
-  call: GlobeIcon,
-  reply: CornerUpLeftIcon,
-};
-
-const BRANCH_NODE_TYPES = new Set(["if", "switch", "filter"]);
-
-function Preview({
-  name,
-  preview,
-}: {
-  name: "Input" | "Output" | "Sample input";
-  preview: DataPreview | null;
-}) {
-  if (preview === null) {
-    return <p className="text-xs text-muted-foreground">{FLOW_COPY.previewNotKept}</p>;
-  }
-  return (
-    <div className="flex flex-col gap-1">
-      <pre
-        tabIndex={0}
-        aria-label={`${name} preview`}
-        className="max-h-60 overflow-auto rounded-lg border border-border bg-background p-3 font-mono text-xs break-words whitespace-pre-wrap"
-      >
-        {preview.text}
-      </pre>
-      {preview.truncated ? <p className="text-xs text-muted-foreground">{FLOW_COPY.previewCut}</p> : null}
-    </div>
-  );
-}
-
-function ActionBox({ action }: { action: StepAction }) {
-  const Icon = ACTION_ICON[action.kind];
-  return (
-    <div className="mt-2 flex flex-col gap-1.5 rounded-lg bg-surface-2 p-3" data-action-kind={action.kind}>
-      <p className="flex items-start gap-2 text-sm">
-        <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-        <span className="break-words">
-          {action.text}
-          {action.count > 1 ? actionCountText(action.count) : null}
-        </span>
-      </p>
-      {action.fields.length > 0 ? (
-        <dl className="flex flex-col gap-1 pl-6 text-sm">
-          {action.fields.map((field) => (
-            <div key={field.name} className="flex flex-wrap gap-x-2">
-              <dt className="text-muted-foreground">{field.name}</dt>
-              <dd className="font-mono text-xs break-all">{field.value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      <p className="pl-6 text-xs text-muted-foreground">
-        {action.kind === "read" ? FLOW_COPY.sampleRowsUsed : FLOW_COPY.nothingSent}
-      </p>
-    </div>
-  );
-}
 
 function StepRow({ step }: { step: TestStepResult }) {
   const [showData, setShowData] = useState(false);
-  const Icon = STATUS_ICON[step.status];
+  const Icon = STEP_STATUS_ICON[step.status];
   const notReached = step.status === "not_reached";
   const isBranch = BRANCH_NODE_TYPES.has(shortNodeType(step.nodeType));
   const dataId = `test-step-${step.position}-data`;
@@ -123,9 +36,9 @@ function StepRow({ step }: { step: TestStepResult }) {
       <p className="flex flex-wrap items-center gap-1.5 text-xs">
         <Icon
           aria-hidden="true"
-          className={cn("size-3.5 shrink-0", step.status === "failed" ? "text-primary" : notReached ? "text-muted-foreground" : "text-foreground")}
+          className={cn("size-3.5 shrink-0", stepStatusIconClass(step.status))}
         />
-        <span>{STATUS_LABEL[step.status]}</span>
+        <span>{STEP_STATUS_LABEL[step.status]}</span>
       </p>
       <p className="flex flex-wrap items-baseline gap-2 text-sm">
         <span className="font-medium break-words">{step.label}</span>
@@ -138,20 +51,7 @@ function StepRow({ step }: { step: TestStepResult }) {
 
       {step.action !== null ? <ActionBox action={step.action} /> : null}
 
-      {step.problems.map((problem, index) => {
-        const error = problem.severity === "error";
-        const ProblemIcon = error ? CircleAlertIcon : InfoIcon;
-        return (
-          <p
-            key={`${problem.rule}-${index}`}
-            data-severity={problem.severity}
-            className={cn("flex items-start gap-2 text-sm", error ? "text-primary" : "text-muted-foreground")}
-          >
-            <ProblemIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <span className="break-words">{problem.text}</span>
-          </p>
-        );
-      })}
+      <ProblemList problems={step.problems} />
 
       {notReached ? null : (
         <>

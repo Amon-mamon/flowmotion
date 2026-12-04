@@ -219,7 +219,7 @@ function ReadyState({ flow }: { flow: FlowDetail }) {
           )}
         </div>
       ) : tab === "test" ? (
-        <div role="tabpanel" id="flow-panel-test" aria-labelledby="flow-tab-test" className="max-w-3xl">
+        <div role="tabpanel" id="flow-panel-test" aria-labelledby="flow-tab-test" className="min-w-0">
           <TestPanel flow={flow} />
         </div>
       ) : (

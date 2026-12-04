@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { FlowCanvas } from "@/features/flows/components/flow-canvas";
+import { FlowCanvas, type FlowCanvasReplay } from "@/features/flows/components/flow-canvas";
 import { ServiceLogo } from "@/features/flows/components/service-logo";
 import { readyFlow, readyNodes } from "@/features/flows/fixtures";
+import type { EdgeVisual, NodeReplayVisual, NodeRunState } from "@/features/flows/replay/machine";
 import type { FlowDetail, FlowNodeView } from "@/features/flows/schemas";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
 
@@ -167,5 +168,107 @@ describe("N8nNode (design.md Canvas (n8n style))", () => {
     expect(screen.getByText("<i>yes</i>")).toBeInTheDocument();
     expect(tile("html").querySelector("b")).toBeNull();
     expect(tile("html").parentElement!.querySelector("i")).toBeNull();
+  });
+});
+
+describe("N8nNode replay visuals (OC-23, design.md Test replay)", () => {
+  const visualsOf = (entries: [string, NodeRunState, boolean?][]) =>
+    new Map<string, NodeReplayVisual>(entries.map(([key, state, current]) => [key, { state, current: current ?? false }]));
+
+  function renderReplay(nodeVisuals: Map<string, NodeReplayVisual>, overrides: Partial<FlowCanvasReplay> = {}) {
+    const onSelect = vi.fn();
+    const replay: FlowCanvasReplay = {
+      nodeVisuals,
+      edgeVisuals: new Map<string, EdgeVisual>(),
+      pulseMs: 500,
+      onSelect,
+      followKey: null,
+      ...overrides,
+    };
+    render(<FlowCanvas flow={readyFlow} replay={replay} />);
+    return onSelect;
+  }
+
+  it.each([
+    ["waiting", "Waiting"],
+    ["running", "Running"],
+    ["passed", "Ran"],
+    ["failed", "Problem"],
+    ["stopped", "Stopped on purpose"],
+    ["faded", "Not reached"],
+  ] as const)("%s sets data-run-state and appends the sr-only word %s", (state, word) => {
+    renderReplay(visualsOf([["is_paid", state]]));
+    expect(tile("is_paid")).toHaveAttribute("data-run-state", state);
+    const sr = tile("is_paid").querySelector("[data-run-sr]")!;
+    expect(sr).toHaveClass("sr-only");
+    expect(sr.textContent).toBe(word);
+    const button = tile("is_paid").querySelector("button")!;
+    expect(button.textContent!.endsWith(word)).toBe(true);
+  });
+
+  it("a node without a step is neutral: no run state word", () => {
+    renderReplay(visualsOf([]));
+    expect(tile("is_paid")).toHaveAttribute("data-run-state", "neutral");
+    expect(tile("is_paid").querySelector("[data-run-sr]")).toBeNull();
+  });
+
+  it("failed shows Problem under the name, an accent border, and the filled badge", () => {
+    renderReplay(visualsOf([["is_paid", "failed"]]));
+    const problem = tile("is_paid").querySelector("[data-run-problem]")!;
+    expect(problem.textContent).toBe("Problem");
+    expect(problem).toHaveAttribute("aria-hidden", "true");
+    expect(tile("is_paid").querySelector("button")).toHaveClass("border-2", "border-primary");
+    expect(tile("is_paid").querySelector("[data-run-badge='failed']")).toHaveClass("bg-primary");
+    expect(tile("notify_team").querySelector("[data-run-problem]")).toBeNull();
+  });
+
+  it("running glows; passed and stopped show their badge; faded is at 35 % opacity", () => {
+    renderReplay(
+      visualsOf([
+        ["order_webhook", "passed"],
+        ["is_paid", "running", true],
+        ["notify_team", "stopped"],
+        ["log_order", "faded"],
+      ]),
+    );
+    expect(tile("is_paid").querySelector("button")).toHaveClass("fm-replay-running", "border-2", "border-primary");
+    expect(tile("is_paid").querySelector("[data-run-badge]")).toBeNull();
+    expect(tile("order_webhook").querySelector("[data-run-badge='passed']")).toHaveAttribute("aria-hidden", "true");
+    expect(tile("notify_team").querySelector("[data-run-badge='stopped']")).not.toBeNull();
+    expect(tile("log_order")).toHaveClass("opacity-35");
+    expect(tile("order_webhook")).not.toHaveClass("opacity-35");
+  });
+
+  it("the current step gets the static ring and aria-current", () => {
+    renderReplay(visualsOf([["is_paid", "running", true], ["order_webhook", "passed"]]));
+    const current = tile("is_paid").querySelector("button")!;
+    expect(current).toHaveAttribute("aria-current", "step");
+    expect(current).toHaveClass("outline-2", "outline-primary");
+    expect(tile("order_webhook").querySelector("button")).not.toHaveAttribute("aria-current");
+  });
+
+  it("Enter or a click on a node calls onSelect and never opens the inspector", () => {
+    const onSelect = renderReplay(visualsOf([["is_paid", "passed"]]));
+    const button = tile("is_paid").querySelector("button")!;
+    expect(button).not.toHaveAttribute("aria-haspopup");
+    fireEvent.keyDown(button, { key: "Enter" });
+    expect(onSelect).toHaveBeenCalledWith("is_paid");
+    fireEvent.click(tile("notify_team").querySelector("button")!);
+    expect(onSelect).toHaveBeenCalledWith("notify_team");
+    expect(useFlowCanvasStore.getState().selectedNodeKey).toBeNull();
+  });
+
+  it("ignores the inspector selection in replay mode", () => {
+    useFlowCanvasStore.setState({ selectedNodeKey: "is_paid" });
+    renderReplay(visualsOf([["is_paid", "passed"]]));
+    const button = tile("is_paid").querySelector("button")!;
+    expect(button).not.toHaveAttribute("data-selected");
+    expect(button).not.toHaveClass("border-2");
+  });
+
+  it("without replay there is no run state", () => {
+    renderCanvas(readyFlow);
+    expect(document.querySelector("[data-run-state]")).toBeNull();
+    expect(document.querySelector("[data-run-badge]")).toBeNull();
   });
 });

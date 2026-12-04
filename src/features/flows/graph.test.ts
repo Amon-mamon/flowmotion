@@ -8,6 +8,8 @@ import {
   shortNodeType,
   toCanvasEdges,
   toCanvasNodes,
+  withEdgeReplay,
+  withNodeReplay,
 } from "@/features/flows/graph";
 import type { FlowNodeView } from "@/features/flows/schemas";
 
@@ -77,5 +79,28 @@ describe("flow graph mapping", () => {
       ],
     });
     expect(broken).toEqual([]);
+  });
+});
+
+describe("replay mode mapping (OC-23)", () => {
+  it("node data carries its visual and onSelect; unknown nodes are neutral", () => {
+    const onSelect = () => {};
+    const visuals = new Map([["is_paid", { state: "running" as const, current: true }]]);
+    const nodes = withNodeReplay(toCanvasNodes(readyFlow), visuals, onSelect);
+    const isPaid = nodes.find((n) => n.id === "is_paid")!;
+    expect(isPaid.data.replay).toEqual({ visual: { state: "running", current: true }, onSelect });
+    const other = nodes.find((n) => n.id === "order_webhook")!;
+    expect(other.data.replay?.visual).toEqual({ state: "neutral", current: false });
+    expect(other.data.node.key).toBe("order_webhook");
+  });
+
+  it("edges use the replayEdge type with their visual and the pulse time", () => {
+    const first = readyEdges[0]!;
+    const edges = withEdgeReplay(toCanvasEdges(readyFlow), new Map([[first.id, "pulse" as const]]), 500);
+    expect(edges.every((edge) => edge.type === "replayEdge")).toBe(true);
+    expect(edges.find((edge) => edge.id === first.id)!.data?.replay).toEqual({ visual: "pulse", pulseMs: 500 });
+    expect(edges.find((edge) => edge.id !== first.id)!.data?.replay?.visual).toBe("neutral");
+    // The static mapping is unchanged.
+    expect(toCanvasEdges(readyFlow).every((edge) => edge.type === "smoothstep")).toBe(true);
   });
 });

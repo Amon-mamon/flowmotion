@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const xyflow = vi.hoisted(() => ({
   setCenter: vi.fn(),
   getZoom: vi.fn(() => 1.25),
+  getViewport: vi.fn(() => ({ x: 0, y: 0, zoom: 1.25 })),
+  props: { current: null as null | Record<string, unknown> },
 }));
 
 vi.mock("@xyflow/react", () => ({
@@ -15,15 +17,18 @@ vi.mock("@xyflow/react", () => ({
   Controls: () => null,
   MarkerType: { ArrowClosed: "arrowclosed" },
   Position: { Left: "left", Right: "right" },
-  ReactFlow: ({ onInit }: { onInit: (instance: unknown) => void }) => {
-    onInit({ setCenter: xyflow.setCenter, getZoom: xyflow.getZoom });
+  ReactFlow: (props: { onInit: (instance: unknown) => void }) => {
+    xyflow.props.current = props;
+    props.onInit({ setCenter: xyflow.setCenter, getZoom: xyflow.getZoom, getViewport: xyflow.getViewport });
     return <div data-testid="react-flow" />;
   },
 }));
 
-import { FlowCanvas } from "@/features/flows/components/flow-canvas";
+import { FlowCanvas, type FlowCanvasReplay } from "@/features/flows/components/flow-canvas";
 import { FlowExplanationPanel } from "@/features/flows/components/flow-explanation-panel";
-import { readyExplanation, readyFlow } from "@/features/flows/fixtures";
+import { readyEdges, readyExplanation, readyFlow } from "@/features/flows/fixtures";
+import type { FlowCanvasEdge, FlowCanvasNode } from "@/features/flows/graph";
+import type { EdgeVisual, NodeReplayVisual } from "@/features/flows/replay/machine";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
 
 // `fetch_order` sits at column 2, row 1 (contract layout), n8n tile 64 × 64.
@@ -87,5 +92,84 @@ describe("FlowCanvas centering (R3c-11)", () => {
       zoom: 1.25,
       duration: 0,
     });
+  });
+});
+
+describe("FlowCanvas replay mode (OC-23)", () => {
+  const firstEdge = readyEdges[0]!;
+
+  function replayOf(overrides: Partial<FlowCanvasReplay> = {}): FlowCanvasReplay {
+    return {
+      nodeVisuals: new Map<string, NodeReplayVisual>([["is_paid", { state: "running", current: true }]]),
+      edgeVisuals: new Map<string, EdgeVisual>([[firstEdge.id, "pulse"]]),
+      pulseMs: 250,
+      onSelect: vi.fn(),
+      followKey: null,
+      ...overrides,
+    };
+  }
+
+  const lastProps = () =>
+    xyflow.props.current as {
+      nodes: FlowCanvasNode[];
+      edges: FlowCanvasEdge[];
+      edgeTypes: Record<string, unknown>;
+      onNodeClick: (event: unknown, node: { id: string }) => void;
+    };
+
+  it("node and edge data carry their visual, edges use the replay edge", () => {
+    stubReducedMotion(false);
+    render(<FlowCanvas flow={readyFlow} replay={replayOf()} />);
+    const { nodes, edges, edgeTypes } = lastProps();
+    expect(nodes.find((n) => n.id === "is_paid")!.data.replay?.visual).toEqual({ state: "running", current: true });
+    expect(edges.every((edge) => edge.type === "replayEdge")).toBe(true);
+    expect(edges.find((edge) => edge.id === firstEdge.id)!.data?.replay).toEqual({ visual: "pulse", pulseMs: 250 });
+    expect(edgeTypes).toHaveProperty("replayEdge");
+  });
+
+  it("a node click calls onSelect, not the inspector store", () => {
+    stubReducedMotion(false);
+    const replay = replayOf();
+    render(<FlowCanvas flow={readyFlow} replay={replay} />);
+    lastProps().onNodeClick({}, { id: "notify_team" });
+    expect(replay.onSelect).toHaveBeenCalledWith("notify_team");
+    expect(useFlowCanvasStore.getState().selectedNodeKey).toBeNull();
+  });
+
+  it("centres followKey when its tile is outside the viewport (300 ms)", () => {
+    stubReducedMotion(false);
+    // jsdom has no layout: the canvas is 0 × 0, so every tile is outside it.
+    render(<FlowCanvas flow={readyFlow} replay={replayOf({ followKey: "fetch_order" })} />);
+    expect(xyflow.setCenter).toHaveBeenCalledWith(FETCH_ORDER_CENTER.x, FETCH_ORDER_CENTER.y, {
+      zoom: 1.25,
+      duration: 300,
+    });
+  });
+
+  it("does not move when the followed tile is already in view", () => {
+    stubReducedMotion(false);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(4000);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(4000);
+    render(<FlowCanvas flow={readyFlow} replay={replayOf({ followKey: "fetch_order" })} />);
+    expect(xyflow.setCenter).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+
+  it("centres instantly under reduced motion and ignores the inspector selection", () => {
+    stubReducedMotion(true);
+    useFlowCanvasStore.setState({ selectedNodeKey: "is_paid" });
+    render(<FlowCanvas flow={readyFlow} replay={replayOf({ followKey: "fetch_order" })} />);
+    expect(xyflow.setCenter).toHaveBeenCalledTimes(1);
+    expect(xyflow.setCenter).toHaveBeenCalledWith(FETCH_ORDER_CENTER.x, FETCH_ORDER_CENTER.y, {
+      zoom: 1.25,
+      duration: 0,
+    });
+  });
+
+  it("without replay the edges stay static smooth-step edges", () => {
+    stubReducedMotion(false);
+    render(<FlowCanvas flow={readyFlow} />);
+    expect(lastProps().edges.every((edge) => edge.type === "smoothstep" && edge.data === undefined)).toBe(true);
+    expect(lastProps().nodes.every((node) => node.data.replay === undefined)).toBe(true);
   });
 });

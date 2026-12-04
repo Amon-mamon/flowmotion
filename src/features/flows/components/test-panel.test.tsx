@@ -252,4 +252,43 @@ describe("TestPanel (design.md, Phase 4 Test tab)", () => {
     release(simulatedRun);
     await waitFor(() => expect(screen.getByText("All 2 test cases passed.")).toBeInTheDocument());
   });
+
+  it("no replay section without a run or with a run that has no cases", async () => {
+    serveTest(null);
+    const first = renderWithQuery(<TestPanel flow={flow} />);
+    await screen.findByText("Not tested yet.");
+    expect(screen.queryByText("Replay of the test run")).not.toBeInTheDocument();
+    first.unmount();
+
+    serveTest(limitRun);
+    renderWithQuery(<TestPanel flow={flow} />);
+    await screen.findByText("The test stopped because the flow made too much data in the simulation.");
+    expect(screen.queryByText("Replay of the test run")).not.toBeInTheDocument();
+  });
+
+  it("places the replay between the summary card and Branches, on load at the final state, paused", async () => {
+    serveTest(simulatedRun);
+    renderWithQuery(<TestPanel flow={flow} />);
+    expect(await screen.findByRole("heading", { level: 3, name: "Replay of the test run" })).toBeInTheDocument();
+    const order = Array.from(document.querySelectorAll("[data-test-section]")).map((el) =>
+      el.getAttribute("data-test-section"),
+    );
+    expect(order.indexOf("summary")).toBeLessThan(order.indexOf("replay"));
+    expect(order.indexOf("replay")).toBeLessThan(order.indexOf("branches"));
+    expect(screen.getByTestId("replay-progress").textContent).toBe("Finished");
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
+  it("after Run test succeeds the new run replays from step 1", async () => {
+    serveTest(partialRun, simulatedRun);
+    renderWithQuery(<TestPanel flow={flow} />);
+    await screen.findByRole("heading", { level: 3, name: "Replay of the test run" });
+    expect(screen.getByTestId("replay-progress").textContent).toBe("Finished");
+
+    fireEvent.click(screen.getByRole("button", { name: "Run test again" }));
+    await screen.findByText("All 2 test cases passed.");
+    await waitFor(() => expect(screen.getByTestId("replay-progress").textContent).toMatch(/^Step 1 of \d+$/));
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+  });
 });
+

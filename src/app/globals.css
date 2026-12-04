@@ -181,6 +181,64 @@
 .react-flow.fm-canvas .react-flow__node {
   overflow: visible;
 }
+/* Test replay (Phase 4b, design.md "Test replay"): running glow, badge entrance,
+   and the pulse dot that travels along a taken edge. Accent only. */
+.fm-replay-running {
+  box-shadow:
+    0 0 0 2px var(--fm-accent),
+    0 0 12px color-mix(in srgb, var(--fm-accent) 35%, transparent);
+  animation: fm-replay-glow 1000ms ease-in-out infinite alternate;
+}
+@keyframes fm-replay-glow {
+  from {
+    box-shadow:
+      0 0 0 2px var(--fm-accent),
+      0 0 12px color-mix(in srgb, var(--fm-accent) 35%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 2px var(--fm-accent),
+      0 0 28px color-mix(in srgb, var(--fm-accent) 60%, transparent);
+  }
+}
+.fm-replay-badge {
+  animation: fm-replay-badge-in 150ms ease-out both;
+}
+@keyframes fm-replay-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.fm-replay-dot {
+  fill: var(--fm-accent);
+  offset-distance: 0%;
+  offset-rotate: 0deg;
+  animation-name: fm-replay-pulse;
+  animation-timing-function: ease-in-out;
+  animation-fill-mode: forwards;
+}
+@keyframes fm-replay-pulse {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fm-replay-running,
+  .fm-replay-badge {
+    animation: none;
+  }
+  .fm-replay-dot {
+    display: none;
+  }
+}
 
 @layer base {
   * {

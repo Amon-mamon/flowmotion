@@ -8,6 +8,7 @@ import { ApiError } from "@/features/api/client";
 import { SERVICE_LABEL } from "@/features/automation/services";
 import { LevelBadge } from "@/features/flows/components/level-badge";
 import { TestCaseCard } from "@/features/flows/components/test-case-card";
+import { TestReplay } from "@/features/flows/components/test-replay";
 import {
   FLOW_COPY,
   branchRowLabel,
@@ -26,6 +27,9 @@ import { cn } from "@/lib/utils";
  * The flow page's Test tab (docs/design.md "Test tab", Phase 4, D-106/D-108).
  * It loads `GET /api/flows/:id/test` the first time the tab is shown and runs
  * the test on mock data on request. Every server string is plain text.
+ * Phase 4b: the panel is full width; the summary, Branches, and Test cases keep
+ * the 768 px column and the replay section between them uses the full width.
+ * After "Run test" succeeds the new run's replay starts from step 1.
  */
 
 function ResultLine({ run }: { run: TestRun | null }) {
@@ -93,7 +97,7 @@ function Branches({ run }: { run: TestRun }) {
   if (run.branches.length === 0) return null;
   const caseNames = new Map(run.cases.map((testCase) => [testCase.id, testCase.name]));
   return (
-    <section className="rounded-xl border border-border bg-card p-6" data-test-section="branches">
+    <section className="w-full max-w-3xl rounded-xl border border-border bg-card p-6" data-test-section="branches">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-base font-medium">{FLOW_COPY.branchesHeading}</h3>
         <span className="text-xs text-muted-foreground tabular-nums">
@@ -122,10 +126,11 @@ export function TestPanel({ flow }: { flow: FlowDetail }) {
   const runTest = useRunTest(flow.id);
   const run = test.data?.testRun ?? null;
   const coverage = run === null ? null : coverageLine(run.coverage);
+  const autoplay = run !== null && runTest.isSuccess && runTest.data.testRun?.id === run.id;
 
   return (
     <div className="flex flex-col gap-4" data-test-panel>
-      <section className="rounded-xl border border-border bg-card p-6" data-test-section="summary">
+      <section className="w-full max-w-3xl rounded-xl border border-border bg-card p-6" data-test-section="summary">
         <div className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold">{FLOW_COPY.testHeading}</h2>
           <p className="text-sm text-muted-foreground break-words">{FLOW_COPY.testBody}</p>
@@ -161,7 +166,7 @@ export function TestPanel({ flow }: { flow: FlowDetail }) {
 
       {test.isError ? (
         <div
-          className="flex flex-col items-start gap-2 rounded-xl border border-border bg-card p-6 text-sm"
+          className="flex w-full max-w-3xl flex-col items-start gap-2 rounded-xl border border-border bg-card p-6 text-sm"
           data-notice="test-load-error"
         >
           <p>{FLOW_COPY.testLoadFailed}</p>
@@ -170,16 +175,17 @@ export function TestPanel({ flow }: { flow: FlowDetail }) {
           </Button>
         </div>
       ) : test.isPending ? (
-        <div role="status" aria-busy="true" aria-label="Loading test result" className="flex flex-col gap-3">
+        <div role="status" aria-busy="true" aria-label="Loading test result" className="flex w-full max-w-3xl flex-col gap-3">
           <Skeleton className="h-24 w-full rounded-xl" />
           <Skeleton className="h-24 w-full rounded-xl" />
           <Skeleton className="h-24 w-full rounded-xl" />
         </div>
       ) : run === null ? null : (
         <>
+          {run.cases.length > 0 ? <TestReplay key={run.id} flow={flow} run={run} autoplay={autoplay} /> : null}
           <Branches run={run} />
           {run.cases.length > 0 ? (
-            <section className="flex flex-col gap-3" data-test-section="cases">
+            <section className="flex w-full max-w-3xl flex-col gap-3" data-test-section="cases">
               <h3 className="text-base font-medium">{FLOW_COPY.testCasesHeading}</h3>
               <ol className="flex flex-col gap-3">
                 {run.cases.map((testCase) => (

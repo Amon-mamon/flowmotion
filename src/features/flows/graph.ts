@@ -1,14 +1,26 @@
 import { MarkerType, Position, type Edge, type Node } from "@xyflow/react";
 
 import { DEFAULT_PLATFORM_STYLE, nodeSize, type PlatformStyle } from "@/features/flows/canvas-style";
+import type { EdgeVisual, NodeReplayVisual } from "@/features/flows/replay/machine";
 import type { FlowDetail, FlowNodeView } from "@/features/flows/schemas";
+
+/** Replay mode data on a node (OC-23): its run state and the click handler (no inspector). */
+export type NodeReplayData = { visual: NodeReplayVisual; onSelect: (nodeKey: string) => void };
+/** Replay mode data on an edge (OC-23): its visual and the pulse time in ms. */
+export type EdgeReplayData = { visual: EdgeVisual; pulseMs: number };
 
 /**
  * Canvas nodes are typed by platform style (R1); the tile size comes from
- * `nodeSize`. The API lays columns out 220 px and rows 160 px apart.
+ * `nodeSize`. The API lays columns out 220 px and rows 160 px apart. In replay
+ * mode (Test tab) node and edge data also carry their replay visual.
  */
-export type FlowCanvasNode = Node<{ node: FlowNodeView }, PlatformStyle>;
-export type FlowCanvasEdge = Edge;
+export type FlowCanvasNode = Node<{ node: FlowNodeView; replay?: NodeReplayData }, PlatformStyle>;
+export type FlowCanvasEdge = Edge<{ replay?: EdgeReplayData }>;
+
+/** React Flow edge type used in replay mode. */
+export const REPLAY_EDGE_TYPE = "replayEdge";
+
+const NEUTRAL_NODE: NodeReplayVisual = { state: "neutral", current: false };
 
 export { shortNodeType } from "@/features/flows/node-type";
 
@@ -113,4 +125,29 @@ export function toCanvasEdges(flow: Pick<FlowDetail, "nodes" | "edges">): FlowCa
     });
   }
   return edges;
+}
+
+/** Replay mode nodes: each node's data gets its visual (neutral when the case has no step for it). */
+export function withNodeReplay(
+  nodes: readonly FlowCanvasNode[],
+  visuals: ReadonlyMap<string, NodeReplayVisual>,
+  onSelect: (nodeKey: string) => void,
+): FlowCanvasNode[] {
+  return nodes.map((node) => ({
+    ...node,
+    data: { ...node.data, replay: { visual: visuals.get(node.id) ?? NEUTRAL_NODE, onSelect } },
+  }));
+}
+
+/** Replay mode edges: the `replayEdge` type with each edge's visual (neutral when unknown). */
+export function withEdgeReplay(
+  edges: readonly FlowCanvasEdge[],
+  visuals: ReadonlyMap<string, EdgeVisual>,
+  pulseMs: number,
+): FlowCanvasEdge[] {
+  return edges.map((edge) => ({
+    ...edge,
+    type: REPLAY_EDGE_TYPE,
+    data: { ...edge.data, replay: { visual: visuals.get(edge.id) ?? "neutral", pulseMs } },
+  }));
 }

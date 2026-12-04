@@ -993,6 +993,34 @@ describe("FlowView: Test tab (Phase 4, D-106/D-108)", () => {
   });
 });
 
+describe("FlowView: Test tab replay (Phase 4b, OC-24)", () => {
+  const testTab = () => screen.getByRole("tab", { name: "Test" });
+  const overviewTab = () => screen.getByRole("tab", { name: "Overview" });
+
+  it("the Test tab panel is full width and holds the replay section", async () => {
+    nav.search = "tab=test";
+    serve(guideFlow, undefined, simulatedRun);
+    view(guideFlow);
+    expect(await screen.findByRole("heading", { level: 3, name: "Replay of the test run" })).toBeInTheDocument();
+    const panel = document.getElementById("flow-panel-test")!;
+    expect(panel).not.toHaveClass("max-w-3xl");
+    expect(panel.querySelector("[data-test-section='summary']")).toHaveClass("max-w-3xl");
+    expect(panel.querySelector("[data-test-section='replay']")).not.toHaveClass("max-w-3xl");
+    expect(within(panel).getByRole("region", { name: "Flow canvas" })).toBeInTheDocument();
+  });
+
+  it("leaving the Test tab unmounts the replay", async () => {
+    serve(guideFlow, undefined, simulatedRun);
+    view(guideFlow);
+    await screen.findByRole("region", { name: "Flow canvas" });
+    fireEvent.click(testTab());
+    expect(await screen.findByRole("toolbar", { name: "Replay controls" })).toBeInTheDocument();
+    fireEvent.click(overviewTab());
+    expect(screen.queryByRole("toolbar", { name: "Replay controls" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 3, name: "Replay of the test run" })).not.toBeInTheDocument();
+  });
+});
+
 describe("FlowView: header level block (Phase 4, D-106/D-108)", () => {
   const levelBlock = () => screen.findByTestId("flow-level");
 

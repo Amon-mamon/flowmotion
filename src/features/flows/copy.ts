@@ -1,5 +1,6 @@
 import type { JobErrorCode } from "@/features/flows/schemas";
 import type { FlowSizeInfo } from "@/schemas/flow";
+import type { NodeRunState } from "@/features/flows/replay/machine";
 import type { TestRunSource } from "@/schemas/test-run";
 
 /**
@@ -191,6 +192,31 @@ export const FLOW_COPY = {
   flowsPageDescription: "Every flow you have generated, newest first.",
   goToDashboard: "Go to dashboard",
   flowsLimitNote: "Showing your 20 most recent flows.",
+
+  // Test replay (Phase 4b, design.md "Test replay"; OC-23 node words, OC-24 section)
+  runStateWaitingSr: "Waiting",
+  runStateRunningSr: "Running",
+  replayHeading: "Replay of the test run",
+  replayBody:
+    "This replays the stored test step by step on the canvas. Each step appears once, in canvas order, with the data it got and what it would do. Nothing is sent, written, or called.",
+  replayReducedMotion:
+    "Animation is off because your device asks for reduced motion. Press Replay, then Next step, to go through the test one step at a time.",
+  replayControls: "Replay controls",
+  replayCaseLabel: "Test case",
+  replayPlay: "Play",
+  replayPause: "Pause",
+  replayNext: "Next step",
+  replayRestart: "Replay",
+  replaySpeed: "Speed",
+  replaySpeed1: "1x",
+  replaySpeed2: "2x",
+  replayFinished: "Finished",
+  replayStepDetails: "Step details",
+  replayRunningStep: "Running this step…",
+  replayNotReached: "This step was not reached in this test case.",
+  replayFinishedHeading: "Replay finished",
+  replaySelectHint: "Select any step on the canvas to see its data.",
+  replaySteps: "Steps",
 } as const;
 
 /** "1.74.3" → "1.74"; null when the version is missing or not numeric. */
@@ -341,4 +367,74 @@ export function reviewTestPassedText(covered: number, total: number): string {
 /** exact (design.md "Review dialog", Phase 4): a failing run with no run error. */
 export function reviewTestProblemsText(failedCaseCount: number, caseCount: number): string {
   return `The last test on mock data found problems in ${failedCaseCount} of ${caseCount} test cases. The flow may not work as expected in n8n.`;
+}
+
+/**
+ * exact (design.md "Test replay"): the sr-only word a replay node appends to
+ * its button text; null for `neutral` (outside a test case).
+ */
+export function runStateSrText(state: NodeRunState): string | null {
+  switch (state) {
+    case "neutral":
+      return null;
+    case "waiting":
+      return FLOW_COPY.runStateWaitingSr;
+    case "running":
+      return FLOW_COPY.runStateRunningSr;
+    case "passed":
+      return FLOW_COPY.stepRan;
+    case "failed":
+      return FLOW_COPY.stepProblem;
+    case "stopped":
+      return FLOW_COPY.stepStopped;
+    case "faded":
+      return FLOW_COPY.stepNotReached;
+  }
+}
+
+/** exact (design.md "Test replay"): "Step <k> of <n>". */
+export function replayProgressText(step: number, total: number): string {
+  return `Step ${step} of ${total}`;
+}
+
+/** exact (design.md "Test replay"): case picker option "<case name> · Passed" / "· Problems found". */
+export function replayCaseOptionText(name: string, passed: boolean): string {
+  return `${name} · ${passed ? FLOW_COPY.casePassed : FLOW_COPY.caseProblems}`;
+}
+
+/** exact (design.md "Test replay", reduced-motion step list): "<position>. <label>". */
+export function replayStepRowText(position: number, label: string): string {
+  return `${position}. ${label}`;
+}
+
+export type ReplaySummaryInput = {
+  passed: boolean;
+  /** Steps that ran (not `not_reached`). */
+  ran: number;
+  /** Steps with an error. */
+  failed: number;
+  /** Label of the step that stopped on purpose, or null. */
+  stoppedAt: string | null;
+  /** Steps not reached. */
+  notReached: number;
+};
+
+/** exact (design.md "Test replay"): the end summary sentence(s) of the side panel and live region. */
+export function replaySummaryText({ passed, ran, failed, stoppedAt, notReached }: ReplaySummaryInput): string {
+  let text: string;
+  if (passed) text = ran === 1 ? "The 1 step that ran passed." : `All ${ran} steps that ran passed.`;
+  else text = failed === 1 ? `1 of ${ran} steps found a problem.` : `${failed} of ${ran} steps found problems.`;
+  if (stoppedAt !== null) text += ` The flow stopped on purpose at ${stoppedAt}.`;
+  if (notReached > 0) text += notReached === 1 ? " 1 step was not reached." : ` ${notReached} steps were not reached.`;
+  return text;
+}
+
+/** exact (design.md "Test replay", live region): "Step <k> of <n>, <label>: <status word>." */
+export function replayStepAnnouncement(step: number, total: number, label: string, word: string): string {
+  return `Step ${step} of ${total}, ${label}: ${word}.`;
+}
+
+/** exact (design.md "Test replay", live region): "Replay finished. <end summary>". */
+export function replayFinishedAnnouncement(summary: string): string {
+  return `Replay finished. ${summary}`;
 }
