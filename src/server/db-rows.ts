@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { platformSupportList } from "@/lib/platforms";
 import { detectServices } from "@/lib/services/detect";
 import { recommendationReadiness } from "@/lib/services/readiness";
 
@@ -319,5 +320,7 @@ export function toRecommendationDto(
     // Phase 3d (D-94): computed by code from node_types, the valid required_credentials,
     // and the analysis's detected services; never the model's list alone.
     readiness: recommendationReadiness(row.node_types, row.required_credentials, detected),
+    // Phase 5a (D-128, P5): computed by code from the stored trigger_kind and node_types; never stored.
+    platformSupport: platformSupportList({ triggerKind: row.trigger_kind, nodeTypes: row.node_types }),
   };
 }

@@ -14,7 +14,7 @@ import type { Signal } from "@/schemas/analysis";
 import { jobErrorCodeSchema } from "@/schemas/api";
 import { flowStatusSchema, type FlowSummary } from "@/schemas/flow";
 import { flowSpecSchema } from "@/schemas/flowspec";
-import type { LivePlatformId } from "@/schemas/platform";
+import { PLATFORM_LABELS, platformIdSchema, type LivePlatformId } from "@/schemas/platform";
 import { automationCategorySchema, type AutomationCategory, type AutomationSize } from "@/schemas/recommendation";
 
 /**
@@ -27,7 +27,10 @@ import { automationCategorySchema, type AutomationCategory, type AutomationSize 
 /** Postgres unique_violation. */
 const UNIQUE_VIOLATION = "23505";
 
-export const FLOW_EXISTS_MESSAGE = "A flow already exists for this recommendation.";
+/** Phase 5a (OQ-51 = A): one active flow per recommendation per platform. */
+export function flowExistsMessage(platform: LivePlatformId): string {
+  return `A flow for ${PLATFORM_LABELS[platform]} already exists for this recommendation.`;
+}
 export const ONE_ANALYSIS_MESSAGE = "Choose recommendations from one analysis.";
 export const RECONNECT_TO_GENERATE = "Reconnect GitHub to generate flows";
 export const FLOWS_LIST_LIMIT = 20;
@@ -37,7 +40,7 @@ const timestamp = z.string();
 export const FLOW_SUMMARY_COLUMNS = "id, user_id, recommendation_id, name, status, error_code, created_at";
 export const FLOW_DETAIL_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec, n8n_json, setup_checklist, catalog_version, n8n_version, test_spec, platform`;
 /** GET /api/flows also reads `flow_spec` to compute `size` for ready flows (Phase 3c). */
-export const FLOW_LIST_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec`;
+export const FLOW_LIST_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec, platform`;
 
 export const flowSummaryRowSchema = z.object({
   id: z.uuid(),
@@ -50,7 +53,11 @@ export const flowSummaryRowSchema = z.object({
 });
 export type FlowSummaryRow = z.infer<typeof flowSummaryRowSchema>;
 
-export const flowListRowSchema = flowSummaryRowSchema.extend({ flow_spec: z.unknown().nullable() });
+export const flowListRowSchema = flowSummaryRowSchema.extend({
+  flow_spec: z.unknown().nullable(),
+  /** Phase 5a (D-129): flows.platform; a row with the column default reads "n8n". */
+  platform: platformIdSchema.default("n8n"),
+});
 export type FlowListRow = z.infer<typeof flowListRowSchema>;
 
 export const flowDetailRowSchema = flowSummaryRowSchema.extend({
@@ -218,6 +225,7 @@ export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> 
       testLevel: row.status === "ready" ? (tags.get(row.id)?.level ?? null) : null,
       // R4-7: like testLevel, only a ready flow reports a verdict.
       testPassed: row.status === "ready" ? (tags.get(row.id)?.passed ?? null) : null,
+      platform: row.platform,
     });
   }
   return out;
@@ -263,6 +271,9 @@ export const generateRecommendationRowSchema = z.object({
   id: z.uuid(),
   analysis_id: z.uuid(),
   title: z.string(),
+  /** Phase 5a (D-128): for the compatibility check; stored text, checked by platformSupportOf. */
+  trigger_kind: z.string(),
+  node_types: z.array(z.string()),
 });
 export type GenerateRecommendationRow = z.infer<typeof generateRecommendationRowSchema>;
 
@@ -273,7 +284,7 @@ export async function getRecommendationsForUser(
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("recommendations")
-    .select("id, analysis_id, title")
+    .select("id, analysis_id, title, trigger_kind, node_types")
     .eq("user_id", userId)
     .in("id", [...ids]);
   if (error !== null) failed("recommendations select", error);
@@ -316,13 +327,24 @@ export async function getAnalysisRefForUser(userId: string, analysisId: string) 
 }
 
 /** True when any of the recommendations has a `generating` or `ready` flow. */
-export async function hasActiveFlow(userId: string, recommendationIds: readonly string[]): Promise<boolean> {
+/**
+ * Phase 5a (OQ-51 = A): a `generating` or `ready` flow for one of these
+ * recommendations ON THIS PLATFORM (index `flows_active_recommendation_key`
+ * on (recommendation_id, platform), migration 20261205010000). A flow for
+ * another platform never blocks.
+ */
+export async function hasActiveFlow(
+  userId: string,
+  recommendationIds: readonly string[],
+  platform: LivePlatformId,
+): Promise<boolean> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("flows")
     .select("id")
     .eq("user_id", userId)
     .in("recommendation_id", [...recommendationIds])
+    .eq("platform", platform)
     .in("status", ["generating", "ready"])
     .limit(1);
   if (error !== null) failed("flows select", error);
@@ -332,7 +354,8 @@ export async function hasActiveFlow(userId: string, recommendationIds: readonly 
 /**
  * Inserts one `generating` flow per recommendation (name = its title) in one
  * statement. A racing insert that hits `flows_active_recommendation_key`
- * inserts nothing (one statement) and becomes the "already exists" error.
+ * (per recommendation and platform, OQ-51 = A) inserts nothing (one
+ * statement) and becomes the per-platform "already exists" error.
  * No job is created here: the route inserts jobs only after the daily cap
  * passed (D-67), so a refused request never leaves a queued job. Returns
  * flow ids in input order.
@@ -340,7 +363,7 @@ export async function hasActiveFlow(userId: string, recommendationIds: readonly 
 export async function insertGeneratingFlows(input: {
   userId: string;
   recommendations: readonly { id: string; title: string }[];
-  /** Phase 5a (D-118): the analysis's platform, never changed after insert. */
+  /** Phase 5a (D-129): the request's platform, never changed after insert. */
   platform: LivePlatformId;
 }): Promise<string[]> {
   const supabase = createAdminClient();
@@ -358,7 +381,7 @@ export async function insertGeneratingFlows(input: {
   if (inserted.error !== null) {
     if (inserted.error.code === UNIQUE_VIOLATION) {
       await deleteFlows(input.userId, flowIds);
-      throw new ApiError("VALIDATION_ERROR", FLOW_EXISTS_MESSAGE);
+      throw new ApiError("VALIDATION_ERROR", flowExistsMessage(input.platform));
     }
     failed("flows insert", inserted.error);
   }

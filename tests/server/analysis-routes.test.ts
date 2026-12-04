@@ -232,6 +232,24 @@ describe("POST /api/projects/:id/analyze", () => {
     expect(m.enforceUserLimit).toHaveBeenCalledWith("projects.analyze", USER_A, 10);
   });
 
+  it.each([
+    ["no body", undefined],
+    ["{}", "{}"],
+    ['{ "platform": "make" }', '{"platform":"make"}'],
+    ["invalid JSON", "{not json"],
+  ])("Phase 5a (D-126): %s → 202 as before; the body is never read", async (_name, payload) => {
+    const response = await analyze(
+      new Request(`https://app.example.com/api/projects/${PROJECT_A}/analyze`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        ...(payload === undefined ? {} : { body: payload }),
+      }),
+      ctx(PROJECT_A),
+    );
+    expect(response.status).toBe(202);
+    expect(await body(response)).toEqual({ ok: true, data: { analysisId: NEW_ANALYSIS } });
+  });
+
   it("check order: project → repo access → active check → daily cap → insert", async () => {
     await analyze(request("POST", `/api/projects/${PROJECT_A}/analyze`), ctx(PROJECT_A));
     const relevant = state.order.filter((step) =>

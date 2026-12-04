@@ -143,6 +143,7 @@ import { POST as generate } from "@/app/api/recommendations/generate/route";
 import { explainFlow } from "@/lib/explain/flow";
 import { flowSize } from "@/lib/explain/size";
 import { exportSlug } from "@/server/flows/export";
+import { ApiError } from "@/server/http";
 import { flowDetailSchema, flowsResponseSchema, generateResponseSchema } from "@/schemas/flow";
 import { recommendationsResponseSchema } from "@/schemas/recommendation";
 
@@ -301,7 +302,7 @@ beforeEach(() => {
 
 describe("POST /api/recommendations/generate", () => {
   it("202 { flowIds } in request order; flows named by title; trigger; one audit per flow; limit route generate 10/min", async () => {
-    const response = await generate(post({ recommendationIds: [REC_2, REC_1] }, "https://app.example.com"), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_2, REC_1] }, "https://app.example.com"), ctx(""));
     expect(response.status).toBe(202);
     const body = await json(response);
     expect(generateResponseSchema.parse(body.data)).toEqual({ flowIds: [NEW_FLOW_1, NEW_FLOW_2] });
@@ -324,7 +325,7 @@ describe("POST /api/recommendations/generate", () => {
   });
 
   it("check order: recommendations → analysis → project → repo access → expire → active flows → insert flows → daily cap → insert jobs (D-67)", async () => {
-    await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""));
     const relevant = state.order.filter((step) =>
       [
         "select:recommendations",
@@ -355,8 +356,8 @@ describe("POST /api/recommendations/generate", () => {
 
   it("unauthenticated → 401; cross-origin → 403; both before any read", async () => {
     m.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
-    expect((await generate(post({ recommendationIds: [REC_1] }), ctx(""))).status).toBe(401);
-    const forbidden = await generate(post({ recommendationIds: [REC_1] }, "https://evil.example"), ctx(""));
+    expect((await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""))).status).toBe(401);
+    const forbidden = await generate(post({ platform: "n8n", recommendationIds: [REC_1] }, "https://evil.example"), ctx(""));
     expect(forbidden.status).toBe(403);
     expect(state.order.filter((step) => step.startsWith("select:"))).toEqual([]);
   });
@@ -369,14 +370,17 @@ describe("POST /api/recommendations/generate", () => {
     [{ recommendationIds: [REC_1], allowStale: "yes" }],
     [{ recommendationIds: [REC_1], extra: 1, allowStale: 1 }],
   ])("invalid body → 400 VALIDATION_ERROR (%#)", async (payload) => {
-    const response = await generate(post(payload), ctx(""));
+    const response = await generate(post({ platform: "n8n", ...payload }), ctx(""));
     expect(response.status).toBe(400);
-    expect((await json(response)).error?.code).toBe("VALIDATION_ERROR");
+    const error = (await json(response)).error;
+    expect(error?.code).toBe("VALIDATION_ERROR");
+    // Phase 5a: only a platform failure says "Choose a platform."; others keep today's message.
+    expect(error?.message).not.toBe("Choose a platform.");
     expect(m.dailyHit).not.toHaveBeenCalled();
   });
 
   it("another user's recommendation → NOT_FOUND, nothing else read or consumed", async () => {
-    const response = await generate(post({ recommendationIds: [REC_1, REC_B] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_1, REC_B] }), ctx(""));
     expect(response.status).toBe(404);
     expect(state.order).not.toContain("select:github_installations");
     expect(m.dailyHit).not.toHaveBeenCalled();
@@ -384,14 +388,14 @@ describe("POST /api/recommendations/generate", () => {
   });
 
   it("recommendations from two analyses → VALIDATION_ERROR", async () => {
-    const response = await generate(post({ recommendationIds: [REC_1, REC_OTHER_ANALYSIS] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_1, REC_OTHER_ANALYSIS] }), ctx(""));
     expect(response.status).toBe(400);
     expect((await json(response)).error?.message).toBe("Choose recommendations from one analysis.");
   });
 
   it("project without installation → VALIDATION_ERROR reconnect, before repo access", async () => {
     seed({ installation: null });
-    const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""));
     expect(response.status).toBe(400);
     expect((await json(response)).error?.message).toBe("Reconnect GitHub to generate flows");
     expect(state.order).not.toContain("select:github_installations");
@@ -399,41 +403,41 @@ describe("POST /api/recommendations/generate", () => {
 
   it("stale repo access set → GITHUB_REFRESH_REQUIRED; renamed repo (name mismatch) → GITHUB_REFRESH_REQUIRED", async () => {
     seed({ syncedAt: "2026-01-01T00:00:00Z" });
-    const stale = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    const stale = await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""));
     expect(stale.status).toBe(403);
     expect((await json(stale)).error?.code).toBe("GITHUB_REFRESH_REQUIRED");
     seed({ repoName: "octo/renamed" });
-    const renamed = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    const renamed = await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""));
     expect((await json(renamed)).error?.code).toBe("GITHUB_REFRESH_REQUIRED");
     expect(m.dailyHit).not.toHaveBeenCalled();
   });
 
   it("a generating or ready flow already exists → VALIDATION_ERROR; a failed one does not block", async () => {
     state.tables.flows = [flow(FLOW_GEN, { recommendation_id: REC_1, status: "generating" })];
-    const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""));
     expect(response.status).toBe(400);
-    expect((await json(response)).error?.message).toBe("A flow already exists for this recommendation.");
+    expect((await json(response)).error?.message).toBe("A flow for n8n already exists for this recommendation.");
     expect(m.dailyHit).not.toHaveBeenCalled();
 
     state.tables.flows = [flow(FLOW_GEN, { recommendation_id: REC_1, status: "failed" })];
-    expect((await generate(post({ recommendationIds: [REC_1] }), ctx(""))).status).toBe(202);
+    expect((await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""))).status).toBe(202);
   });
 
   it("analysis commit differs from the project head → 409 PROJECT_STALE_ANALYSIS unless allowStale; cap not consumed", async () => {
     seed({ lastCommit: "d".repeat(40) });
-    const stale = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    const stale = await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""));
     expect(stale.status).toBe(409);
     expect((await json(stale)).error?.code).toBe("PROJECT_STALE_ANALYSIS");
     expect(m.dailyHit).not.toHaveBeenCalled();
-    const allowed = await generate(post({ recommendationIds: [REC_1], allowStale: true }), ctx(""));
+    const allowed = await generate(post({ platform: "n8n", recommendationIds: [REC_1], allowStale: true }), ctx(""));
     expect(allowed.status).toBe(202);
-    const notAllowed = await generate(post({ recommendationIds: [REC_1], allowStale: false }), ctx(""));
+    const notAllowed = await generate(post({ platform: "n8n", recommendationIds: [REC_1], allowStale: false }), ctx(""));
     expect(notAllowed.status).toBe(409);
   });
 
   it("daily cap reached → 429 DAILY_CAP_REACHED with the reset message; this request's rows deleted; its unit refunded (D-67)", async () => {
     m.dailyHit.mockResolvedValue(false);
-    const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""));
     expect(response.status).toBe(429);
     expect(await json(response)).toEqual({
       ok: false,
@@ -453,7 +457,7 @@ describe("POST /api/recommendations/generate", () => {
       hits += 1;
       return hits < 2;
     });
-    const response = await generate(post({ recommendationIds: [REC_2, REC_1] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_2, REC_1] }), ctx(""));
     expect(response.status).toBe(429);
     expect((await json(response)).error?.code).toBe("DAILY_CAP_REACHED");
     expect(m.deleteRequestFlows).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1, NEW_FLOW_2]);
@@ -469,7 +473,7 @@ describe("POST /api/recommendations/generate", () => {
       if (hits === 2) throw new Error("db down");
       return true;
     });
-    const response = await generate(post({ recommendationIds: [REC_2, REC_1] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_2, REC_1] }), ctx(""));
     expect(response.status).toBe(500);
     expect(m.deleteRequestFlows).toHaveBeenCalledWith(USER_A, [NEW_FLOW_1, NEW_FLOW_2]);
     expect(m.dailyRefund.mock.calls).toEqual([[expect.stringMatching(/^daily:generate:/), 1]]);
@@ -479,7 +483,7 @@ describe("POST /api/recommendations/generate", () => {
   it("S3bR-1: cap refused and the flow cleanup fails → still DAILY_CAP_REACHED, no refund, no job row", async () => {
     m.dailyHit.mockResolvedValue(false);
     m.deleteRequestFlows.mockRejectedValueOnce(new Error("flows delete failed: 500"));
-    const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""));
     expect(response.status).toBe(429);
     expect((await json(response)).error?.code).toBe("DAILY_CAP_REACHED");
     expect(m.dailyRefund).not.toHaveBeenCalled();
@@ -489,7 +493,7 @@ describe("POST /api/recommendations/generate", () => {
 
   it("D-67: a failed job insert after the cap passed → INTERNAL and every unit given back", async () => {
     m.insertGenerateJobs.mockRejectedValueOnce(new Error("jobs insert failed: 500"));
-    const response = await generate(post({ recommendationIds: [REC_2, REC_1] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_2, REC_1] }), ctx(""));
     expect(response.status).toBe(500);
     expect(m.dailyRefund.mock.calls).toEqual([[expect.stringMatching(/^daily:generate:/), 2]]);
     expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
@@ -498,10 +502,10 @@ describe("POST /api/recommendations/generate", () => {
 
   it("R3b-1 / S3b-5: a racing insert rejected by the partial unique index → the 'already exists' error; no cap unit used, no trigger or audit", async () => {
     const { ApiError } = await import("@/server/http");
-    m.insertGeneratingFlows.mockRejectedValueOnce(new ApiError("VALIDATION_ERROR", "A flow already exists for this recommendation."));
-    const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    m.insertGeneratingFlows.mockRejectedValueOnce(new ApiError("VALIDATION_ERROR", "A flow for n8n already exists for this recommendation."));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""));
     expect(response.status).toBe(400);
-    expect((await json(response)).error?.message).toBe("A flow already exists for this recommendation.");
+    expect((await json(response)).error?.message).toBe("A flow for n8n already exists for this recommendation.");
     expect(m.dailyHit).not.toHaveBeenCalled();
     expect(m.dailyRefund).not.toHaveBeenCalled();
     expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
@@ -510,18 +514,174 @@ describe("POST /api/recommendations/generate", () => {
 
   it("R3b-1 / S3b-5: a failed flow insert → INTERNAL with no cap unit used", async () => {
     m.insertGeneratingFlows.mockRejectedValueOnce(new Error("flows insert failed: 500"));
-    const response = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_1] }), ctx(""));
     expect(response.status).toBe(500);
     expect(m.dailyHit).not.toHaveBeenCalled();
     expect(m.scheduleWorkerTrigger).not.toHaveBeenCalled();
   });
 
   it("success consumes exactly one unit per id and refunds nothing", async () => {
-    const response = await generate(post({ recommendationIds: [REC_2, REC_1] }), ctx(""));
+    const response = await generate(post({ platform: "n8n", recommendationIds: [REC_2, REC_1] }), ctx(""));
     expect(response.status).toBe(202);
     expect(m.dailyHit).toHaveBeenCalledTimes(2);
     expect(m.dailyRefund).not.toHaveBeenCalled();
     expect(m.deleteRequestFlows).not.toHaveBeenCalled();
+  });
+});
+
+describe("Phase 5a: platform on generate (D-128, D-129; contract section 6)", () => {
+  const dbReads = () => state.order.filter((step) => step.startsWith("select:"));
+
+  it.each([
+    [{ recommendationIds: [REC_1] }],
+    [{ recommendationIds: [REC_1], platform: "x" }],
+    [{ recommendationIds: [REC_1], platform: null }],
+    [{ recommendationIds: [REC_1], platform: "N8N" }],
+    [{ recommendationIds: [], platform: 42 }],
+  ])("missing or unknown platform → VALIDATION_ERROR 'Choose a platform.', no read, no cap, no insert (%#)", async (payload) => {
+    const response = await generate(post(payload), ctx(""));
+    expect(response.status).toBe(400);
+    expect((await json(response)).error).toEqual({ code: "VALIDATION_ERROR", message: "Choose a platform." });
+    expect(dbReads()).toEqual([]);
+    expect(m.dailyHit).not.toHaveBeenCalled();
+    expect(m.insertGeneratingFlows).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["make", "Make is coming soon. Choose an available platform."],
+    ["activepieces", "Activepieces is coming soon. Choose an available platform."],
+    ["zapier", "Zapier is coming soon. Choose an available platform."],
+  ])("coming-soon platform %s → VALIDATION_ERROR with its label, no read, no cap, no insert", async (platform, message) => {
+    const response = await generate(post({ recommendationIds: [REC_1], platform }), ctx(""));
+    expect(response.status).toBe(400);
+    expect((await json(response)).error).toEqual({ code: "VALIDATION_ERROR", message });
+    expect(dbReads()).toEqual([]);
+    expect(m.dailyHit).not.toHaveBeenCalled();
+    expect(m.insertGeneratingFlows).not.toHaveBeenCalled();
+  });
+
+  it("invalid JSON keeps today's message", async () => {
+    const request = new Request("https://app.example.com/api/recommendations/generate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{not json",
+    });
+    const response = await generate(request, ctx(""));
+    expect((await json(response)).error).toEqual({ code: "VALIDATION_ERROR", message: "Request body must be JSON." });
+  });
+
+  it("Origin and the rate limit still come first", async () => {
+    const forbidden = await generate(post({ recommendationIds: [REC_1], platform: "make" }, "https://evil.example"), ctx(""));
+    expect(forbidden.status).toBe(403);
+    m.enforceUserLimit.mockRejectedValueOnce(new ApiError("RATE_LIMITED"));
+    const limited = await generate(post({ recommendationIds: [REC_1] }), ctx(""));
+    expect(limited.status).toBe(429);
+    expect(dbReads()).toEqual([]);
+  });
+
+  it("a recommendation with a step outside the 32 → 'Can't build this on n8n. …', no cap unit, no insert, no repo access", async () => {
+    state.tables.recommendations = (state.tables.recommendations ?? []).map((row) =>
+      row.id === REC_2 ? { ...row, node_types: ["n8n-nodes-base.webhook", "n8n-nodes-base.code"] } : row,
+    );
+    const response = await generate(post({ recommendationIds: [REC_1, REC_2], platform: "n8n" }), ctx(""));
+    expect(response.status).toBe(400);
+    expect((await json(response)).error).toEqual({
+      code: "VALIDATION_ERROR",
+      message: "Can't build this on n8n. Uses a step not available on n8n.",
+    });
+    expect(state.order).not.toContain("select:github_installations");
+    expect(m.dailyHit).not.toHaveBeenCalled();
+    expect(m.insertGeneratingFlows).not.toHaveBeenCalled();
+    // The trigger_kind and node_types come from the recommendations query it already makes.
+    expect(state.selects.find((entry) => entry.table === "recommendations")?.columns).toContain("node_types");
+    expect(state.order.filter((step) => step === "select:recommendations")).toHaveLength(1);
+  });
+
+  it("an unknown stored trigger kind is refused the same way", async () => {
+    state.tables.recommendations = (state.tables.recommendations ?? []).map((row) =>
+      row.id === REC_1 ? { ...row, trigger_kind: "cron" } : row,
+    );
+    const response = await generate(post({ recommendationIds: [REC_1], platform: "n8n" }), ctx(""));
+    expect((await json(response)).error?.message).toBe("Can't build this on n8n. Uses a step not available on n8n.");
+  });
+
+  it("{ recommendationIds: [id], platform: 'n8n' } → 202 and the flow row gets platform n8n; the stale retry keeps it", async () => {
+    const ok = await generate(post({ recommendationIds: [REC_1], platform: "n8n" }), ctx(""));
+    expect(ok.status).toBe(202);
+    expect(m.insertGeneratingFlows).toHaveBeenLastCalledWith(expect.objectContaining({ platform: "n8n" }));
+    vi.clearAllMocks();
+    m.insertGeneratingFlows.mockImplementation(async () => [NEW_FLOW_1]);
+    seed({ lastCommit: "d".repeat(40) });
+    const stale = await generate(post({ recommendationIds: [REC_1], platform: "n8n" }), ctx(""));
+    expect((await json(stale)).error?.code).toBe("PROJECT_STALE_ANALYSIS");
+    const retry = await generate(post({ recommendationIds: [REC_1], platform: "n8n", allowStale: true }), ctx(""));
+    expect(retry.status).toBe(202);
+    expect(m.insertGeneratingFlows).toHaveBeenCalledTimes(1);
+    expect(m.insertGeneratingFlows).toHaveBeenLastCalledWith(expect.objectContaining({ platform: "n8n" }));
+  });
+});
+
+describe("Phase 5a: one active flow per recommendation PER PLATFORM (OQ-51 = A)", () => {
+  it("an active flow on another platform does not block; the new flow is stored for the chosen platform", async () => {
+    // A ready flow of REC_1 on another platform (stored value; the route builds only live platforms).
+    state.tables.flows = [flow(FLOW_READY, { recommendation_id: REC_1, status: "ready", platform: "make" })];
+    const response = await generate(post({ recommendationIds: [REC_1], platform: "n8n" }), ctx(""));
+    expect(response.status).toBe(202);
+    expect(m.insertGeneratingFlows).toHaveBeenCalledWith(expect.objectContaining({ platform: "n8n" }));
+  });
+
+  it.each(["generating", "ready"])("a %s flow on the SAME platform is refused with the per-platform copy; no cap, no insert", async (status) => {
+    state.tables.flows = [
+      flow(FLOW_READY, { recommendation_id: REC_1, status: "ready", platform: "make" }),
+      flow(FLOW_GEN, { recommendation_id: REC_1, status, platform: "n8n" }),
+    ];
+    const response = await generate(post({ recommendationIds: [REC_1], platform: "n8n" }), ctx(""));
+    expect(response.status).toBe(400);
+    expect((await json(response)).error).toEqual({
+      code: "VALIDATION_ERROR",
+      message: "A flow for n8n already exists for this recommendation.",
+    });
+    expect(m.dailyHit).not.toHaveBeenCalled();
+    expect(m.insertGeneratingFlows).not.toHaveBeenCalled();
+  });
+});
+
+describe("Phase 5a: platform on the read routes", () => {
+  it("GET /api/flows items carry platform; a row without the column reads n8n; the list selects platform", async () => {
+    const legacy = flow("f5000000-0000-4000-8000-000000000002", { created_at: "2026-11-27T09:00:00+00:00" });
+    delete (legacy as Record<string, unknown>).platform;
+    state.tables.flows = [flow("f5000000-0000-4000-8000-000000000001"), legacy];
+    const response = await listFlows(get("/api/flows"), ctx(""));
+    const { flows } = flowsResponseSchema.parse((await json(response)).data);
+    expect(flows.map((item) => item.platform)).toEqual(["n8n", "n8n"]);
+    expect(state.selects.find((entry) => entry.table === "flows")?.columns).toContain("platform");
+  });
+
+  it("GET /api/flows: a stored platform outside the four ids fails closed (no list)", async () => {
+    state.tables.flows = [flow("f5000000-0000-4000-8000-000000000001", { platform: "x" })];
+    const response = await listFlows(get("/api/flows"), ctx(""));
+    expect(response.status).toBe(500);
+  });
+
+  it("GET /api/projects/:id/recommendations items carry platformSupport (n8n supported) and parse with the schema", async () => {
+    state.tables.analyses = [{ id: ANALYSIS_1, project_id: PROJECT_A, user_id: USER_A, status: "done", finished_at: "2026-11-27T10:00:00+00:00", started_at: "2026-11-27T09:00:00+00:00" }];
+    state.tables.recommendations = (state.tables.recommendations ?? []).map((row) =>
+      row.id === REC_2 ? { ...row, node_types: ["n8n-nodes-base.code"] } : row,
+    );
+    const response = await getRecommendations(get(`/api/projects/${PROJECT_A}/recommendations`), ctx(PROJECT_A));
+    const data = recommendationsResponseSchema.parse((await json(response)).data);
+    const byId = new Map(data.recommendations.map((item) => [item.id, item]));
+    expect(byId.get(REC_1)?.platformSupport).toEqual([
+      { platform: "n8n", supported: true, reason: null },
+      { platform: "make", supported: false, reason: "Coming soon" },
+      { platform: "activepieces", supported: false, reason: "Coming soon" },
+      { platform: "zapier", supported: false, reason: "Coming soon" },
+    ]);
+    expect(byId.get(REC_2)?.platformSupport[0]).toEqual({
+      platform: "n8n",
+      supported: false,
+      reason: "Uses a step not available on n8n",
+    });
   });
 });
 

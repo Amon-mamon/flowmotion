@@ -279,6 +279,13 @@ function recommendation(
     howItWorks: null,
     // Phase 3d (backend item B1): default; OC-15 enriches these.
     readiness: { level: "ready", usesExisting: [], extraSetup: [], newServices: [] },
+    // Phase 5a (backend item B1b): default; OC-26 enriches these.
+    platformSupport: [
+      { platform: "n8n", supported: true, reason: null },
+      { platform: "make", supported: false, reason: "Coming soon" },
+      { platform: "activepieces", supported: false, reason: "Coming soon" },
+      { platform: "zapier", supported: false, reason: "Coming soon" },
+    ],
     ...rest,
   });
 }

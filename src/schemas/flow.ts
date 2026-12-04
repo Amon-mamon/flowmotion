@@ -266,7 +266,7 @@ export const flowDetailSchema = z.object({
   readiness: serviceReadinessSchema.nullable(),
   /** Phase 3d (D-96): null when checklist is null, or (logged) when building fails. */
   setupGuide: setupGuideSchema.nullable(),
-  /** Phase 5a (D-118): the flow's platform, copied from its analysis. */
+  /** Phase 5a (D-129): the flow's platform, chosen at Generate (flows.platform). */
   platform: platformIdSchema,
 });
 export type FlowDetail = z.infer<typeof flowDetailSchema>;
@@ -289,6 +289,8 @@ export const flowSummarySchema = z.object({
   testLevel: testLevelSchema.nullable(),
   /** Phase 4: newest run's passed; null when no run. */
   testPassed: z.boolean().nullable(),
+  /** Phase 5a (D-129): flows.platform. */
+  platform: platformIdSchema,
 });
 export type FlowSummary = z.infer<typeof flowSummarySchema>;
 
@@ -306,6 +308,8 @@ export const generateBodySchema = z.object({
       message: "Recommendation ids must be unique",
     }),
   allowStale: z.boolean().optional(),
+  /** Phase 5a (D-129): required; the route checks it is live and can build every recommendation. */
+  platform: platformIdSchema,
 });
 export type GenerateBody = z.infer<typeof generateBodySchema>;
 

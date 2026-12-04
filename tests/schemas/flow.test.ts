@@ -124,8 +124,13 @@ describe("flow DTO schemas (contract section 6)", () => {
       size: null,
       testLevel: null,
       testPassed: null,
+      platform: "n8n",
     };
     expect(flowSummarySchema.safeParse(summary).success).toBe(true);
+    // Phase 5a (D-129): platform is required and one of PLATFORM_IDS.
+    expect(flowSummarySchema.safeParse({ ...summary, platform: "make" }).success).toBe(true);
+    expect(flowSummarySchema.safeParse({ ...summary, platform: undefined }).success).toBe(false);
+    expect(flowSummarySchema.safeParse({ ...summary, platform: "x" }).success).toBe(false);
     expect(flowSummarySchema.safeParse({ ...summary, status: "ready", testLevel: "simulated", testPassed: true }).success).toBe(true);
     expect(flowSummarySchema.safeParse({ ...summary, testLevel: "live" }).success).toBe(false);
     expect(flowSummarySchema.safeParse({ ...summary, testLevel: undefined }).success).toBe(false);
@@ -175,14 +180,19 @@ describe("flow DTO schemas (contract section 6)", () => {
     expect(flowExplanationSchema.safeParse({ ...explanation, needs: Array.from({ length: 81 }, () => need) }).success).toBe(false);
   });
 
-  it("GenerateBody: 1..8 unique uuids, optional allowStale", () => {
-    expect(generateBodySchema.safeParse({ recommendationIds: [ID(1)] }).success).toBe(true);
-    expect(generateBodySchema.safeParse({ recommendationIds: [ID(1), ID(2)], allowStale: true }).success).toBe(true);
-    expect(generateBodySchema.safeParse({ recommendationIds: [] }).success).toBe(false);
-    expect(generateBodySchema.safeParse({ recommendationIds: [ID(1), ID(1)] }).success).toBe(false);
-    expect(generateBodySchema.safeParse({ recommendationIds: Array.from({ length: 9 }, (_, i) => ID(i)) }).success).toBe(false);
-    expect(generateBodySchema.safeParse({ recommendationIds: ["nope"] }).success).toBe(false);
-    expect(generateBodySchema.safeParse({ recommendationIds: [ID(1)], allowStale: "yes" }).success).toBe(false);
+  it("GenerateBody: 1..8 unique uuids, optional allowStale, required platform (Phase 5a)", () => {
+    const p = { platform: "n8n" } as const;
+    expect(generateBodySchema.safeParse({ ...p, recommendationIds: [ID(1)] }).success).toBe(true);
+    expect(generateBodySchema.safeParse({ ...p, recommendationIds: [ID(1), ID(2)], allowStale: true }).success).toBe(true);
+    expect(generateBodySchema.safeParse({ ...p, recommendationIds: [] }).success).toBe(false);
+    expect(generateBodySchema.safeParse({ ...p, recommendationIds: [ID(1), ID(1)] }).success).toBe(false);
+    expect(generateBodySchema.safeParse({ ...p, recommendationIds: Array.from({ length: 9 }, (_, i) => ID(i)) }).success).toBe(false);
+    expect(generateBodySchema.safeParse({ ...p, recommendationIds: ["nope"] }).success).toBe(false);
+    expect(generateBodySchema.safeParse({ ...p, recommendationIds: [ID(1)], allowStale: "yes" }).success).toBe(false);
+    // Phase 5a (D-129): platform is required and one of PLATFORM_IDS (liveness is a route check).
+    expect(generateBodySchema.safeParse({ recommendationIds: [ID(1)] }).success).toBe(false);
+    expect(generateBodySchema.safeParse({ recommendationIds: [ID(1)], platform: "x" }).success).toBe(false);
+    expect(generateBodySchema.safeParse({ recommendationIds: [ID(1)], platform: "zapier" }).success).toBe(true);
     expect(generateResponseSchema.safeParse({ flowIds: [ID(1)] }).success).toBe(true);
   });
 

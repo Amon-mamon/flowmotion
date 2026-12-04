@@ -83,7 +83,7 @@ describe("createFlowsWithJobs", () => {
     calls.flowsInsertError = { code: "23505" };
     await expect(createFlowsWithJobs({ userId: USER, recommendations: RECS })).rejects.toMatchObject({
       code: "VALIDATION_ERROR",
-      message: "A flow already exists for this recommendation.",
+      message: "A flow for n8n already exists for this recommendation.",
     });
     const cleanup = calls.log.find((entry) => entry.table === "flows" && entry.op === "delete");
     const flowsInsert = calls.log.find((entry) => entry.table === "flows" && entry.op === "insert");

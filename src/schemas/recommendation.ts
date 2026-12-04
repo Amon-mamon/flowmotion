@@ -3,6 +3,7 @@ import { z } from "zod";
 import { isAllowedNodeType, type AllowedNodeType } from "@/lib/n8n-catalog/allowlist";
 import { containsSchemeSeparator } from "@/lib/flowspec/expression";
 import { uuidSchema } from "@/schemas/api";
+import { platformSupportListSchema } from "@/schemas/platform";
 import { credentialNameSchema, serviceReadinessSchema } from "@/schemas/services";
 
 /**
@@ -157,6 +158,8 @@ export const recommendationSchema = z.object({
   howItWorks: howItWorksSchema.nullable(),
   /** Phase 3d (D-94): computed by code at read time; always present, also on older rows. */
   readiness: serviceReadinessSchema,
+  /** Phase 5a (D-128): computed by code at read time from trigger_kind and node_types; never stored. */
+  platformSupport: platformSupportListSchema,
 });
 export type Recommendation = z.infer<typeof recommendationSchema>;
 

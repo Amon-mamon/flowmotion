@@ -1009,6 +1009,8 @@ function summary(detail: FlowDetail, test: TestRunSummary | null = null): FlowSu
     size: detail.size?.level ?? null,
     testLevel: test === null ? null : test.level,
     testPassed: test === null ? null : test.passed,
+    // Phase 5a (backend item B1b): default; OC-27 enriches these.
+    platform: "n8n",
   });
 }
 

@@ -163,6 +163,12 @@ describe("Recommendation DTO Phase 3c fields (contract section 6)", () => {
     category: "reminders",
     sizeEstimate: "quick",
     howItWorks: how,
+    platformSupport: [
+      { platform: "n8n", supported: true, reason: null },
+      { platform: "make", supported: false, reason: "Coming soon" },
+      { platform: "activepieces", supported: false, reason: "Coming soon" },
+      { platform: "zapier", supported: false, reason: "Coming soon" },
+    ],
   };
 
   it("accepts full and legacy shapes", () => {

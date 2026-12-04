@@ -103,6 +103,8 @@ export function useGenerate() {
         body: generateBodySchema.parse({
           recommendationIds: [recommendationId],
           ...(allowStale ? { allowStale: true } : {}),
+          // TEMPORARY (Phase 5a B1b): OC-26 sends the platform chosen in the pop-up.
+          platform: "n8n",
         }),
       }),
     // A new flow changes the card state and the flows list; an error such as

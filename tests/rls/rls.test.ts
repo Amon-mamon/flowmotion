@@ -356,6 +356,24 @@ describe.skipIf(!configured)("RLS (skipped: no local Supabase)", () => {
       expect(flow).toEqual({ platform: "n8n" });
     });
 
+    it("OQ-51 = A (20261205010000): one active flow per recommendation per platform", async () => {
+      const row = (platform: string, status: string) => ({
+        user_id: a.userId,
+        recommendation_id: a.ids.recommendations,
+        name: `rls-${platform}-${status}`,
+        status,
+        platform,
+      });
+      // The seeded flow is generating on n8n: a second n8n one is refused, another platform is allowed.
+      const sameN8n = await admin.from("flows").insert(row("n8n", "ready"));
+      expect(sameN8n.error?.code).toBe("23505");
+      const other = await admin.from("flows").insert(row("make", "generating")).select("id").single();
+      expect(other.error).toBeNull();
+      const secondOther = await admin.from("flows").insert(row("make", "ready"));
+      expect(secondOther.error?.code).toBe("23505");
+      if (other.data !== null) await admin.from("flows").delete().eq("id", (other.data as { id: string }).id);
+    });
+
     it("a platform outside the four ids is refused by the check", async () => {
       const flow = await admin.from("flows").update({ platform: "N8N" }).eq("id", a.ids.flows);
       expect(flow.error?.code).toBe("23514");
