@@ -15,7 +15,14 @@ import { fail, mockFetch, ok, renderWithQuery } from "@/features/test-utils/rend
 afterEach(() => {
   vi.unstubAllGlobals();
   push.mockReset();
+  window.localStorage.clear();
 });
+
+/** Phase 5a: Analyze and Re-analyze open the platform chooser; this starts the analysis. */
+async function confirmPlatform() {
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Analyze for n8n" }));
+}
 
 function serve(project: Project) {
   return mockFetch([
@@ -173,18 +180,33 @@ describe("ProjectView: history recommendation count (Phase 2d, D-36)", () => {
 });
 
 describe("ProjectView: analyze (Phase 2)", () => {
-  it("Analyze POSTs and navigates to the analysis page", async () => {
+  it("Analyze opens the chooser; Analyze for n8n POSTs { platform } once and navigates (Phase 5a)", async () => {
     const fetchMock = serveDetail({ ...pendingProject, analyses: [] });
     renderWithQuery(<ProjectView projectId={pendingProject.id} />);
     fireEvent.click(await screen.findByRole("button", { name: "Analyze" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Choose a platform")).toBeInTheDocument();
+    const posts = () =>
+      fetchMock.mock.calls.filter(
+        ([u, init]) => u === `/api/projects/${pendingProject.id}/analyze` && init?.method === "POST",
+      );
+    expect(posts()).toHaveLength(0);
+    await confirmPlatform();
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith(`/projects/${pendingProject.id}/analysis/${analysisId}`),
     );
-    expect(
-      fetchMock.mock.calls.some(
-        ([u, init]) => u === `/api/projects/${pendingProject.id}/analyze` && init?.method === "POST",
-      ),
-    ).toBe(true);
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]![1]?.body).toBe('{"platform":"n8n"}');
+    expect(window.localStorage.getItem(`fm:platform:${pendingProject.id}`)).toBe("n8n");
+  });
+
+  it("Cancel closes the chooser without a request", async () => {
+    const fetchMock = serveDetail({ ...pendingProject, analyses: [] });
+    renderWithQuery(<ProjectView projectId={pendingProject.id} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Analyze" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 
   it("disabled with the reconnect hint when the installation is gone", async () => {
@@ -209,6 +231,7 @@ describe("ProjectView: analyze (Phase 2)", () => {
     renderWithQuery(<ProjectView projectId={validProject.id} />);
     expect(await screen.findByText("New commits since the last analysis")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Re-analyze" }));
+    await confirmPlatform();
     await waitFor(() => expect(push).toHaveBeenCalled());
   });
 
@@ -251,7 +274,8 @@ describe("ProjectView: analyze (Phase 2)", () => {
     serveDetail({ ...pendingProject, analyses: [] }, () => fail(code, "An analysis is already running", status));
     renderWithQuery(<ProjectView projectId={pendingProject.id} />);
     fireEvent.click(await screen.findByRole("button", { name: "Analyze" }));
-    expect(await screen.findByText(text)).toBeInTheDocument();
+    await confirmPlatform();
+    expect(await within(screen.getByRole("dialog")).findByText(text)).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
 });
@@ -280,6 +304,7 @@ describe("ProjectView: GITHUB_REFRESH_REQUIRED on Analyze (D-22)", () => {
     );
     renderWithQuery(<ProjectView projectId={pendingProject.id} />);
     fireEvent.click(await screen.findByRole("button", { name: "Analyze" }));
+    await confirmPlatform();
     expect(
       await screen.findByText(
         "Flow Motion needs to re-check which repositories you can access on GitHub. This happens at least once a day.",

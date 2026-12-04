@@ -13,6 +13,7 @@ import {
   type RecommendationsResponse,
 } from "@/features/analysis/schemas";
 import { projectKeys } from "@/features/projects/queries";
+import type { AnalyzeBody, PlatformId } from "@/schemas/platform";
 
 export const analysisKeys = {
   detail: (analysisId: string) => ["analyses", analysisId] as const,
@@ -46,12 +47,17 @@ export function recommendationsRefetchInterval(
 
 const id = (value: string) => encodeURIComponent(value);
 
-/** `POST /api/projects/:id/analyze` → `{ analysisId }` (HTTP 202). */
+/** `POST /api/projects/:id/analyze` with `{ platform }` → `{ analysisId }` (HTTP 202, Phase 5a). */
 export function useAnalyze(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      apiFetch(`/api/projects/${id(projectId)}/analyze`, analyzeResponseSchema, { method: "POST" }),
+    mutationFn: (platform: PlatformId) => {
+      const body: AnalyzeBody = { platform };
+      return apiFetch(`/api/projects/${id(projectId)}/analyze`, analyzeResponseSchema, {
+        method: "POST",
+        body,
+      });
+    },
     // Success adds an analysis; an error such as "An analysis is already
     // running" means the cached project is out of date. Refresh either way.
     onSettled: () => queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) }),

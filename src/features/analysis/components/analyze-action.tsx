@@ -25,14 +25,15 @@ export function analysisHref(projectId: string, analysisId: string) {
 export function AnalyzeAction({
   project,
   onStart,
-  isPending,
+  isPending = false,
   label = "Analyze",
   currentAnalysisId,
   hintId,
 }: {
   project: ProjectDetail;
+  /** Opens the platform chooser (Phase 5a); the chooser starts the analysis. */
   onStart: () => void;
-  isPending: boolean;
+  isPending?: boolean;
   label?: string;
   /** On an analysis page: do not offer "View progress" for the page's own analysis. */
   currentAnalysisId?: string;

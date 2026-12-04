@@ -80,7 +80,7 @@ describe("useAnalysis polling", () => {
 });
 
 describe("useAnalyze", () => {
-  it("POSTs with no body and returns the analysis id", async () => {
+  it("POSTs { platform } as the JSON body and returns the analysis id (Phase 5a)", async () => {
     const fetchMock = mockFetch([
       {
         method: "POST",
@@ -89,11 +89,13 @@ describe("useAnalyze", () => {
       },
     ]);
     const { result } = renderHook(() => useAnalyze("p1"), { wrapper: wrapper() });
-    result.current.mutate();
+    result.current.mutate("n8n");
     await waitFor(() => expect(result.current.data).toEqual({ analysisId: queuedAnalysis.id }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0]!;
     expect(init?.method).toBe("POST");
-    expect(init?.body).toBeUndefined();
+    expect(init?.body).toBe('{"platform":"n8n"}');
+    expect(new Headers(init?.headers).get("Content-Type")).toBe("application/json");
   });
 });
 

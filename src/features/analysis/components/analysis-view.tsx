@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftIcon, GitCommitHorizontalIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ErrorState } from "@/components/shared/error-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -20,7 +20,6 @@ import {
   StaleNotice,
 } from "@/features/analysis/components/analysis-notices";
 import { AnalyzeAction } from "@/features/analysis/components/analyze-action";
-import { AnalyzeErrorNotice } from "@/features/analysis/components/analyze-error-notice";
 import { FilesSummary } from "@/features/analysis/components/files-summary";
 import { FindingsSection } from "@/features/analysis/components/findings-list";
 import { RecommendationsSection } from "@/features/analysis/components/recommendations-list";
@@ -29,7 +28,7 @@ import { ValidationResult } from "@/features/analysis/components/validation-resu
 import { shortSha } from "@/features/analysis/copy";
 import { useAnalysis } from "@/features/analysis/queries";
 import { isActiveStatus, isTerminalStatus, type Analysis } from "@/features/analysis/schemas";
-import { useStartAnalysis } from "@/features/analysis/use-start-analysis";
+import { PlatformPickerDialog } from "@/features/platforms/components/platform-picker-dialog";
 import { projectKeys, useProject } from "@/features/projects/queries";
 import type { ProjectDetail } from "@/features/projects/schemas";
 import { formatDate } from "@/hooks/use-format-date";
@@ -93,7 +92,8 @@ function AnalysisBody({
   project: ProjectDetail | undefined;
   projectId: string;
 }) {
-  const start = useStartAnalysis(projectId);
+  // Phase 5a: every start opens the platform chooser; Retry preselects this analysis's platform.
+  const [picker, setPicker] = useState<{ fromRetry: boolean } | null>(null);
   const active = isActiveStatus(analysis.status);
   const disconnected = project?.installationId === null;
   const stale =
@@ -146,8 +146,7 @@ function AnalysisBody({
           project && (analysis.status === "done" || analysis.status === "rejected") ? (
             <AnalyzeAction
               project={project}
-              onStart={start.start}
-              isPending={start.isPending}
+              onStart={() => setPicker({ fromRetry: false })}
               label="Analyze again"
               currentAnalysisId={analysis.id}
               hintId="analysis-analyze-hint"
@@ -156,12 +155,11 @@ function AnalysisBody({
         }
       />
 
-      {start.error ? <AnalyzeErrorNotice error={start.error} /> : null}
       {disconnected ? <ReconnectNotice /> : null}
       {stale ? (
         <StaleNotice
           action={
-            disconnected ? undefined : <ReanalyzeButton onClick={start.start} disabled={start.isPending} />
+            disconnected ? undefined : <ReanalyzeButton onClick={() => setPicker({ fromRetry: false })} />
           }
         />
       ) : null}
@@ -173,8 +171,8 @@ function AnalysisBody({
           errorCode={analysis.errorCode}
           branch={analysis.branch}
           // BRANCH_NOT_FOUND: re-analyzing would fail the same way (design.md).
-          onRetry={analysis.errorCode === "BRANCH_NOT_FOUND" ? undefined : start.start}
-          retryDisabled={start.isPending || disconnected}
+          onRetry={analysis.errorCode === "BRANCH_NOT_FOUND" ? undefined : () => setPicker({ fromRetry: true })}
+          retryDisabled={disconnected}
         />
       ) : null}
 
@@ -206,6 +204,15 @@ function AnalysisBody({
           />
         )
       ) : null}
+
+      <PlatformPickerDialog
+        projectId={projectId}
+        open={picker !== null}
+        onOpenChange={(open) => {
+          if (!open) setPicker(null);
+        }}
+        initialPlatform={picker?.fromRetry ? analysis.platform : undefined}
+      />
     </>
   );
 }
