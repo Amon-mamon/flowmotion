@@ -212,7 +212,7 @@ describe("useRunTest", () => {
 });
 
 describe("useGenerate", () => {
-  it("POSTs one recommendation id and returns the flow ids", async () => {
+  it("POSTs one recommendation id with the chosen platform and returns the flow ids (Phase 5a)", async () => {
     const fetchMock = mockFetch([
       {
         method: "POST",
@@ -221,11 +221,14 @@ describe("useGenerate", () => {
       },
     ]);
     const { result } = renderHook(() => useGenerate(), { wrapper: wrapper() });
-    result.current.mutate({ recommendationId: readyFlow.recommendationId });
+    result.current.mutate({ recommendationId: readyFlow.recommendationId, platform: "n8n" });
     await waitFor(() => expect(result.current.data).toEqual({ flowIds: [flowId(1)] }));
     const [, init] = fetchMock.mock.calls[0]!;
     expect(init?.method).toBe("POST");
-    expect(JSON.parse(String(init?.body))).toEqual({ recommendationIds: [readyFlow.recommendationId] });
+    expect(JSON.parse(String(init?.body))).toEqual({
+      recommendationIds: [readyFlow.recommendationId],
+      platform: "n8n",
+    });
   });
 
   it("sends allowStale only when asked", async () => {
@@ -233,11 +236,12 @@ describe("useGenerate", () => {
       { method: "POST", match: () => true, respond: () => ok({ flowIds: [flowId(1)] }, 202) },
     ]);
     const { result } = renderHook(() => useGenerate(), { wrapper: wrapper() });
-    result.current.mutate({ recommendationId: readyFlow.recommendationId, allowStale: true });
+    result.current.mutate({ recommendationId: readyFlow.recommendationId, platform: "n8n", allowStale: true });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual({
       recommendationIds: [readyFlow.recommendationId],
       allowStale: true,
+      platform: "n8n",
     });
   });
 });

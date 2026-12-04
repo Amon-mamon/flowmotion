@@ -30,6 +30,8 @@ import { CATEGORY_DESCRIPTION, CATEGORY_LABEL, SIZE_LEGEND } from "@/features/au
 import { READINESS_LABEL, readinessLine } from "@/features/automation/services";
 import { RecommendationAction } from "@/features/flows/components/recommendation-action";
 import { FLOW_COPY } from "@/features/flows/copy";
+import { PlatformTag } from "@/features/platforms/components/platform-tag";
+import { PLATFORM_UI_COPY, buildsInPlatforms, comingSoonNote } from "@/features/platforms/platforms";
 import { AUTOMATION_CATEGORIES, type AutomationCategory } from "@/schemas/recommendation";
 import type { DetectedService, ReadinessLevel } from "@/schemas/services";
 
@@ -45,6 +47,26 @@ type SetupSelection = "any" | ReadinessLevel;
 /** Ready cards first, otherwise API order (stable sort, design.md "Ready first"). */
 function readyFirst(a: Recommendation, b: Recommendation): number {
   return Number(a.readiness.level !== "ready") - Number(b.readiness.level !== "ready");
+}
+
+/** "Builds in" line (design.md "Platforms (Phase 5a)"): supported live platforms from the server. */
+function BuildsIn({ platformSupport }: { platformSupport: Recommendation["platformSupport"] }) {
+  const platforms = buildsInPlatforms(platformSupport);
+  if (platforms.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="builds-in">
+        {PLATFORM_UI_COPY.buildsInNone}
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="builds-in">
+      <span className="text-muted-foreground">{PLATFORM_UI_COPY.buildsIn}</span>
+      {platforms.map((platform) => (
+        <PlatformTag key={platform} platform={platform} />
+      ))}
+    </div>
+  );
 }
 
 /** One recommendation: no checkbox and no selected state (D-42); each card starts its own flow. */
@@ -131,6 +153,8 @@ function RecommendationCard({
         <span className="text-muted-foreground">Why: </span>
         {rec.rationale}
       </p>
+
+      <BuildsIn platformSupport={rec.platformSupport} />
 
       <RecommendationAction recommendation={rec} projectId={projectId} analysisCommitSha={analysisCommitSha} />
     </li>
@@ -319,6 +343,11 @@ export function RecommendationsSection({
         {countText ? (
           <p className="text-sm text-muted-foreground" data-testid="recommendations-count">
             {countText}
+          </p>
+        ) : null}
+        {showServices ? (
+          <p className="text-sm text-muted-foreground" data-testid="platform-note">
+            {comingSoonNote()}
           </p>
         ) : null}
       </div>

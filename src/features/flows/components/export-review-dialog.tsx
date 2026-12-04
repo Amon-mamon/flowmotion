@@ -26,6 +26,8 @@ import {
 import { downloadFlowExport } from "@/features/flows/queries";
 import type { FlowDetail } from "@/features/flows/schemas";
 import { useSetupProgress } from "@/features/flows/setup-progress";
+import { PLATFORM_COPY } from "@/features/platforms/platforms";
+import { PLATFORM_LABELS, isLivePlatform } from "@/schemas/platform";
 
 /**
  * The fields this dialog reads from the flow. `flow-view.tsx` passes the full
@@ -34,7 +36,7 @@ import { useSetupProgress } from "@/features/flows/setup-progress";
  */
 type ReviewFlow = Pick<
   FlowDetail,
-  "id" | "explanation" | "importVerified" | "n8nVersion" | "readiness" | "setupGuide" | "latestTestRun"
+  "id" | "platform" | "explanation" | "importVerified" | "n8nVersion" | "readiness" | "setupGuide" | "latestTestRun"
 >;
 
 type TestSummary = FlowDetail["latestTestRun"];
@@ -122,6 +124,8 @@ function EffectList({ label, targets }: { label: string; targets: string[] }) {
 function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }) {
   const [confirmed, setConfirmed] = useState(false);
   const download = useMutation({ mutationFn: () => downloadFlowExport(flow.id) });
+  // Phase 5a (OC-27): button and helper by platform; a platform that is not live has no download.
+  const copy = isLivePlatform(flow.platform) ? PLATFORM_COPY[flow.platform] : null;
   const errorCode = download.error instanceof ApiError ? download.error.code : null;
   const setupGuide = flow.setupGuide;
   const progress = useSetupProgress(flow.id, setupGuide);
@@ -289,12 +293,16 @@ function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }
         <Button type="button" variant="outline" onClick={onClose}>
           {FLOW_COPY.cancel}
         </Button>
-        <Button type="button" disabled={!confirmed || download.isPending} onClick={() => download.mutate()}>
-          <DownloadIcon aria-hidden="true" />
-          {download.isPending ? FLOW_COPY.downloadPending : FLOW_COPY.download}
-        </Button>
+        {copy === null ? null : (
+          <Button type="button" disabled={!confirmed || download.isPending} onClick={() => download.mutate()}>
+            <DownloadIcon aria-hidden="true" />
+            {download.isPending ? FLOW_COPY.downloadPending : copy.exportButton}
+          </Button>
+        )}
       </div>
-      <p className="text-xs text-muted-foreground">{FLOW_COPY.exportHelper}</p>
+      <p className="text-xs text-muted-foreground">
+        {copy === null ? `Export for ${PLATFORM_LABELS[flow.platform]} is coming soon.` : copy.importHelper}
+      </p>
     </DialogContent>
   );
 }

@@ -9,6 +9,7 @@ import { SizeBadge } from "@/features/automation/components/size-badge";
 import { FLOW_COPY } from "@/features/flows/copy";
 import { LevelBadge, TestProblemsBadge } from "@/features/flows/components/level-badge";
 import type { FlowStatus, FlowSummary } from "@/features/flows/schemas";
+import { PlatformTag } from "@/features/platforms/components/platform-tag";
 import { formatDate } from "@/hooks/use-format-date";
 
 /** Most rows `GET /api/flows` returns (contract: newest first, max 20). */
@@ -52,6 +53,7 @@ export function FlowList({ flows }: { flows: readonly FlowSummary[] }) {
               <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="min-w-0 max-w-full truncate font-medium">{flow.name}</span>
+                  <PlatformTag platform={flow.platform} />
                   <CategoryBadge category={flow.category} />
                   {flow.size === null ? null : <SizeBadge size={flow.size} />}
                 </div>

@@ -226,21 +226,33 @@ describe("RecommendationsList", () => {
     }
   });
 
-  it("selected shows Generating with View progress; generated links to the flow", () => {
+  it("flow rows come from flows (D-133): generating and ready rows, no action button", () => {
     const flowId = "7d1e2f3a-6666-4f6f-8a6f-000000000001";
     renderWithQuery(
       <RecommendationsList
         recommendations={[
-          { ...doneRecommendations[0]!, status: "selected", flowId, howItWorks: null },
-          { ...doneRecommendations[1]!, status: "generated", flowId, howItWorks: null },
+          {
+            ...doneRecommendations[0]!,
+            status: "selected",
+            flowId,
+            flows: [{ platform: "n8n", flowId, status: "generating" }],
+            howItWorks: null,
+          },
+          {
+            ...doneRecommendations[1]!,
+            status: "generated",
+            flowId,
+            flows: [{ platform: "n8n", flowId, status: "ready" }],
+            howItWorks: null,
+          },
         ]}
         {...listProps}
       />,
     );
     expect(screen.getByText("Generating")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View progress" })).toHaveAttribute("href", `/flows/${flowId}`);
+    expect(screen.getByRole("link", { name: "View n8n flow progress" })).toHaveAttribute("href", `/flows/${flowId}`);
     expect(screen.getByText("Flow ready")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open flow" })).toHaveAttribute("href", `/flows/${flowId}`);
+    expect(screen.getByRole("link", { name: "View n8n flow" })).toHaveAttribute("href", `/flows/${flowId}`);
     // Only the filter chips are buttons on the page; the cards have no action button.
     for (const card of document.querySelectorAll("[data-recommendation]")) {
       expect(within(card as HTMLElement).queryByRole("button")).not.toBeInTheDocument();
@@ -262,6 +274,45 @@ describe("RecommendationsList", () => {
   it("empty state", () => {
     renderWithQuery(<RecommendationsList recommendations={[]} {...listProps} />);
     expect(screen.getByText("No automations found")).toBeInTheDocument();
+  });
+});
+
+describe("RecommendationsList Phase 5a: Builds in (OC-26)", () => {
+  it("each card shows Builds in with an n8n tag (accessible text Platform: n8n)", () => {
+    renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
+    const lines = screen.getAllByTestId("builds-in");
+    expect(lines).toHaveLength(doneRecommendations.length);
+    for (const line of lines) {
+      expect(within(line).getByText("Builds in")).toBeInTheDocument();
+      const tags = line.querySelectorAll("[data-platform-tag]");
+      expect(tags).toHaveLength(1);
+      expect(tags[0]!.textContent).toBe("Platform: n8n");
+    }
+    // Coming-soon platforms are never on the card.
+    expect(document.querySelector('[data-platform-tag="make"]')).toBeNull();
+  });
+
+  it("no supported entry: the muted none line, and Generate flow still opens the pop-up", () => {
+    renderWithQuery(
+      <RecommendationsList
+        recommendations={[
+          {
+            ...doneRecommendations[0]!,
+            platformSupport: [
+              { platform: "n8n", supported: false, reason: "Needs branching" },
+              { platform: "make", supported: false, reason: "Coming soon" },
+              { platform: "activepieces", supported: false, reason: "Coming soon" },
+              { platform: "zapier", supported: false, reason: "Coming soon" },
+            ],
+          },
+        ]}
+        {...listProps}
+      />,
+    );
+    const line = screen.getByTestId("builds-in");
+    expect(line.textContent).toBe("No available platform can build this yet.");
+    expect(line.querySelector("[data-platform-tag]")).toBeNull();
+    expect(screen.getByRole("button", { name: "Generate flow" })).toBeEnabled();
   });
 });
 

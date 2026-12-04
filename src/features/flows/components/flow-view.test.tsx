@@ -44,6 +44,7 @@ import {
   guideFlow,
   internalSummary,
   limitSummary,
+  makeFlow,
   minimalFlow,
   partialSummary,
   readyExplanation,
@@ -505,6 +506,44 @@ describe("FlowView: How this automation works (Phase 3c)", () => {
     const dialogEl = await screen.findByRole("dialog", { name: "Notify team" });
     const terms = Array.from(dialogEl.querySelectorAll("dt")).map((term) => term.textContent);
     expect(terms[0]).toBe("Type");
+  });
+});
+
+describe("FlowView: platform (Phase 5a, OC-27)", () => {
+  it("the platform tag is first in the badge row: n8n with accessible text Platform: n8n", async () => {
+    serve(readyFlow);
+    view(readyFlow);
+    const badges = await screen.findByTestId("flow-badges");
+    const tag = badges.firstElementChild as HTMLElement;
+    expect(tag).toHaveAttribute("data-platform-tag", "n8n");
+    expect(tag.textContent).toBe("Platform: n8n");
+  });
+
+  it("shows the tag while generating too", async () => {
+    serve(generatingFlow);
+    view(generatingFlow);
+    const badges = await screen.findByTestId("flow-badges");
+    expect(badges.firstElementChild).toHaveAttribute("data-platform-tag", "n8n");
+  });
+
+  it("the canvas renders in the n8n style for an n8n flow", async () => {
+    serve(readyFlow);
+    view(readyFlow);
+    const canvas = await screen.findByRole("region", { name: "Flow canvas" });
+    await waitFor(() => expect(canvas.querySelector(".react-flow__node-n8n")).not.toBeNull());
+  });
+
+  it("a make flow (not live) shows Make, the coming-soon line, and no download or review button", async () => {
+    serve(makeFlow);
+    view(makeFlow);
+    const badges = await screen.findByTestId("flow-badges");
+    expect(badges.firstElementChild).toHaveAttribute("data-platform-tag", "make");
+    expect(badges.firstElementChild?.textContent).toBe("Platform: Make");
+    expect(await screen.findByText("Export for Make is coming soon.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review before export" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Download/ })).not.toBeInTheDocument();
+    // The lists stay.
+    expect(document.querySelector('[data-checklist="credentials"]')).not.toBeNull();
   });
 });
 

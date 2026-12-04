@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RecentFlows } from "@/features/flows/components/recent-flows";
-import { flowId, flowSummaries, testFlowSummaries } from "@/features/flows/fixtures";
+import { flowId, flowSummaries, platformPairSummaries, testFlowSummaries } from "@/features/flows/fixtures";
 import type { FlowSummary } from "@/features/flows/schemas";
 import { formatDate } from "@/hooks/use-format-date";
 import { fail, mockFetch, ok, renderWithQuery } from "@/features/test-utils/render";
@@ -122,5 +122,32 @@ describe("RecentFlows (design.md Dashboard Recent flows)", () => {
     mockFetch([{ match: isFlows, respond: () => ok({ flows: many }) }]);
     renderWithQuery(<RecentFlows />);
     await waitFor(() => expect(screen.getAllByRole("link")).toHaveLength(20));
+  });
+});
+
+describe("RecentFlows: platform tag (Phase 5a, OC-27, D-131)", () => {
+  it("every row shows the n8n tag after the flow name and before the category badge", async () => {
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: flowSummaries }) }]);
+    renderWithQuery(<RecentFlows />);
+    await waitFor(() => expect(document.querySelectorAll("[data-flow]")).toHaveLength(flowSummaries.length));
+    for (const flow of flowSummaries) {
+      const link = row(flow.id);
+      const tag = link.querySelector("[data-platform-tag]") as HTMLElement;
+      expect(tag).toHaveAttribute("data-platform-tag", "n8n");
+      expect(tag.textContent).toBe("Platform: n8n");
+      const name = within(link).getByText(flow.name);
+      expect(name.nextElementSibling).toBe(tag);
+      expect(tag.nextElementSibling).toHaveAttribute("data-category", flow.category);
+    }
+  });
+
+  it("two flows with the same name, one n8n and one make, each show their own tag", async () => {
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: platformPairSummaries }) }]);
+    renderWithQuery(<RecentFlows />);
+    await waitFor(() => expect(document.querySelectorAll("[data-flow]")).toHaveLength(2));
+    const [first, second] = platformPairSummaries;
+    expect(first!.name).toBe(second!.name);
+    expect(row(first!.id).querySelector("[data-platform-tag]")?.textContent).toBe("Platform: n8n");
+    expect(row(second!.id).querySelector("[data-platform-tag]")?.textContent).toBe("Platform: Make");
   });
 });

@@ -1922,3 +1922,14 @@ export const replayStopRun = replayRun(
     },
   ],
 );
+
+// --- Phase 5a (OC-27, D-131): platform tags ---
+
+/** Two flows of one recommendation, same name, one per platform: told apart only by their tag. */
+export const platformPairSummaries: FlowSummary[] = [
+  { ...summary(readyFlow), id: flowId(301), platform: "n8n" },
+  { ...summary(readyFlow), id: flowId(302), platform: "make" },
+];
+
+/** A ready flow whose platform is not live (not expected): tag shown, no download or review button. */
+export const makeFlow = flow(303, { ...ready, importVerified: false, readiness: readyReadiness, platform: "make" });

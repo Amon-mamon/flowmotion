@@ -11,6 +11,7 @@ import {
   generateResponseSchema,
   type FlowStatus,
 } from "@/features/flows/schemas";
+import type { LivePlatformId } from "@/schemas/platform";
 import { testRunResponseSchema } from "@/schemas/test-run";
 
 export const flowKeys = {
@@ -88,23 +89,23 @@ export function useRunTest(flowId: string) {
   });
 }
 
-export type GenerateInput = { recommendationId: string; allowStale?: boolean };
+export type GenerateInput = { recommendationId: string; platform: LivePlatformId; allowStale?: boolean };
 
 /**
  * `POST /api/recommendations/generate` → `{ flowIds }` (HTTP 202). The UI sends
- * one recommendation id per request (D-42).
+ * one recommendation id per request (D-42) and the platform chosen in the
+ * Generate pop-up (Phase 5a, D-129).
  */
 export function useGenerate() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ recommendationId, allowStale }: GenerateInput) =>
+    mutationFn: ({ recommendationId, platform, allowStale }: GenerateInput) =>
       apiFetch("/api/recommendations/generate", generateResponseSchema, {
         method: "POST",
         body: generateBodySchema.parse({
           recommendationIds: [recommendationId],
           ...(allowStale ? { allowStale: true } : {}),
-          // TEMPORARY (Phase 5a B1b): OC-26 sends the platform chosen in the pop-up.
-          platform: "n8n",
+          platform,
         }),
       }),
     // A new flow changes the card state and the flows list; an error such as

@@ -9,6 +9,7 @@ import {
   guideFlow,
   internalSummary,
   limitSummary,
+  makeFlow,
   partialSummary,
   simulatedSummary,
   minimalExplanation,
@@ -377,5 +378,21 @@ describe("ExportReviewDialog: Test result (design.md Phase 4, OC-20)", () => {
     const dialog = open({ ...readyFlow, explanation: null, latestTestRun: bugSummary });
     expect(dialog.queryByText("Test result")).not.toBeInTheDocument();
     expect(dialog.getByRole("checkbox", { name: longLabel })).toBeInTheDocument();
+  });
+});
+
+describe("ExportReviewDialog: platform copy (Phase 5a, OC-27)", () => {
+  it("n8n: the download button and import helper read from PLATFORM_COPY (today's exact strings)", () => {
+    const dialog = open(readyFlow);
+    expect(dialog.getByRole("button", { name: "Download n8n JSON" })).toBeInTheDocument();
+    expect(
+      dialog.getByText("In n8n, choose Import from File and select this file. Flow Motion does not run flows for you."),
+    ).toBeInTheDocument();
+  });
+
+  it("a platform that is not live has no download button and the coming-soon line", () => {
+    const dialog = open(makeFlow);
+    expect(dialog.queryByRole("button", { name: /Download/ })).not.toBeInTheDocument();
+    expect(dialog.getByText("Export for Make is coming soon.")).toBeInTheDocument();
   });
 });

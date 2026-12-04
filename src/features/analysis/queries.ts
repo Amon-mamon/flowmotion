@@ -13,7 +13,6 @@ import {
   type RecommendationsResponse,
 } from "@/features/analysis/schemas";
 import { projectKeys } from "@/features/projects/queries";
-import type { AnalyzeBody, PlatformId } from "@/schemas/platform";
 
 export const analysisKeys = {
   detail: (analysisId: string) => ["analyses", analysisId] as const,
@@ -37,27 +36,27 @@ export function analysisRefetchInterval(
 /** Poll interval while any recommendation has a flow `generating` (Phase 3b, OC-6). */
 export const RECOMMENDATIONS_POLL_MS = 3000;
 
-/** Interval for TanStack `refetchInterval`: poll while a card is `selected`, else stop. */
+/**
+ * Interval for TanStack `refetchInterval`: poll while any card has a flow
+ * `generating` on any platform (`Recommendation.flows`, Phase 5a D-133), else stop.
+ */
 export function recommendationsRefetchInterval(
   data: RecommendationsResponse | undefined,
   intervalMs: number = RECOMMENDATIONS_POLL_MS,
 ): number | false {
-  return data?.recommendations.some((rec) => rec.status === "selected") ? intervalMs : false;
+  return data?.recommendations.some((rec) => rec.flows.some((flow) => flow.status === "generating"))
+    ? intervalMs
+    : false;
 }
 
 const id = (value: string) => encodeURIComponent(value);
 
-/** `POST /api/projects/:id/analyze` with `{ platform }` → `{ analysisId }` (HTTP 202, Phase 5a). */
+/** `POST /api/projects/:id/analyze` → `{ analysisId }` (HTTP 202). */
 export function useAnalyze(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (platform: PlatformId) => {
-      const body: AnalyzeBody = { platform };
-      return apiFetch(`/api/projects/${id(projectId)}/analyze`, analyzeResponseSchema, {
-        method: "POST",
-        body,
-      });
-    },
+    mutationFn: () =>
+      apiFetch(`/api/projects/${id(projectId)}/analyze`, analyzeResponseSchema, { method: "POST" }),
     // Success adds an analysis; an error such as "An analysis is already
     // running" means the cached project is out of date. Refresh either way.
     onSettled: () => queryClient.invalidateQueries({ queryKey: projectKeys.detail(projectId) }),

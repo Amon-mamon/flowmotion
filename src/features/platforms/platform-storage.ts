@@ -1,7 +1,8 @@
 import { isLivePlatform, platformIdSchema, type LivePlatformId } from "@/schemas/platform";
 
 /**
- * Last platform chosen per project (D-118), only to preselect the chooser.
+ * Last platform chosen per project (D-118), only to preselect the Generate
+ * pop-up; written after a generate 202 (D-126).
  * Every storage access is wrapped: blocked storage means "n8n" and nothing saved.
  */
 const DEFAULT_PLATFORM: LivePlatformId = "n8n";

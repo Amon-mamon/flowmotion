@@ -20,6 +20,7 @@ import {
   useRecommendations,
 } from "@/features/analysis/queries";
 import { ANALYSIS_STATUSES, type Analysis, type Recommendation } from "@/features/analysis/schemas";
+import { flowId } from "@/features/flows/fixtures";
 import { fail, mockFetch, ok } from "@/features/test-utils/render";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -80,7 +81,7 @@ describe("useAnalysis polling", () => {
 });
 
 describe("useAnalyze", () => {
-  it("POSTs { platform } as the JSON body and returns the analysis id (Phase 5a)", async () => {
+  it("POSTs with no body and returns the analysis id", async () => {
     const fetchMock = mockFetch([
       {
         method: "POST",
@@ -89,20 +90,24 @@ describe("useAnalyze", () => {
       },
     ]);
     const { result } = renderHook(() => useAnalyze("p1"), { wrapper: wrapper() });
-    result.current.mutate("n8n");
+    result.current.mutate();
     await waitFor(() => expect(result.current.data).toEqual({ analysisId: queuedAnalysis.id }));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0]!;
     expect(init?.method).toBe("POST");
-    expect(init?.body).toBe('{"platform":"n8n"}');
-    expect(new Headers(init?.headers).get("Content-Type")).toBe("application/json");
+    expect(init?.body).toBeUndefined();
   });
 });
 
-describe("recommendationsRefetchInterval (OC-6)", () => {
-  const withStatus = (...statuses: Recommendation["status"][]) => ({
+describe("recommendationsRefetchInterval (OC-6; Phase 5a reads flows, D-133)", () => {
+  type FlowState = Recommendation["flows"][number]["status"] | null;
+  const flowsFor = (state: FlowState, i: number): Recommendation["flows"] =>
+    state === null ? [] : [{ platform: "n8n", flowId: flowId(i + 1), status: state }];
+  const withFlows = (...states: FlowState[]) => ({
     analysisId: doneAnalysis.id,
-    recommendations: statuses.map((status, i) => ({ ...doneRecommendations[i % doneRecommendations.length]!, status })),
+    recommendations: states.map((state, i) => ({
+      ...doneRecommendations[i % doneRecommendations.length]!,
+      flows: flowsFor(state, i),
+    })),
   });
 
   it("polls every 3 s by default", () => {
@@ -117,25 +122,38 @@ describe("recommendationsRefetchInterval (OC-6)", () => {
     expect(recommendationsRefetchInterval({ analysisId: null, recommendations: [] })).toBe(false);
   });
 
-  it("polls while one recommendation is selected", () => {
-    expect(recommendationsRefetchInterval(withStatus("new", "selected", "generated"))).toBe(3000);
-    expect(recommendationsRefetchInterval(withStatus("selected"), 50)).toBe(50);
+  it("polls while any flow entry is generating", () => {
+    expect(recommendationsRefetchInterval(withFlows(null, "generating", "ready"))).toBe(3000);
+    expect(recommendationsRefetchInterval(withFlows("generating"), 50)).toBe(50);
   });
 
-  it("does not poll when only new or generated", () => {
-    expect(recommendationsRefetchInterval(withStatus("new", "generated", "new"))).toBe(false);
+  it("does not poll when no flow entry is generating", () => {
+    expect(recommendationsRefetchInterval(withFlows(null, "ready", "failed"))).toBe(false);
+  });
+
+  it("ignores the deprecated status field", () => {
+    const data = withFlows(null);
+    data.recommendations[0] = { ...data.recommendations[0]!, status: "selected" };
+    expect(recommendationsRefetchInterval(data)).toBe(false);
   });
 });
 
 describe("useRecommendations polling (OC-6)", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("refetches after 3 s while a card is selected and stops once none is", async () => {
+  it("refetches after 3 s while a flow is generating and stops once none is", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: false, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const first = doneRecommendations[0]!;
+    const entry = (status: "generating" | "ready") => [{ platform: "n8n" as const, flowId: flowId(1), status }];
     const responses = [
-      { analysisId: doneAnalysis.id, recommendations: [{ ...first, status: "selected" as const }] },
-      { analysisId: doneAnalysis.id, recommendations: [{ ...first, status: "generated" as const }] },
+      {
+        analysisId: doneAnalysis.id,
+        recommendations: [{ ...first, status: "selected" as const, flowId: flowId(1), flows: entry("generating") }],
+      },
+      {
+        analysisId: doneAnalysis.id,
+        recommendations: [{ ...first, status: "generated" as const, flowId: flowId(1), flows: entry("ready") }],
+      },
     ];
     let calls = 0;
     const url = `/api/projects/${fixtureProjectId}/recommendations?analysisId=${doneAnalysis.id}`;
@@ -150,7 +168,7 @@ describe("useRecommendations polling (OC-6)", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    await vi.waitFor(() => expect(result.current.data?.recommendations[0]?.status).toBe("selected"));
+    await vi.waitFor(() => expect(result.current.data?.recommendations[0]?.flows[0]?.status).toBe("generating"));
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -161,7 +179,7 @@ describe("useRecommendations polling (OC-6)", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(200);
     });
-    await vi.waitFor(() => expect(result.current.data?.recommendations[0]?.status).toBe("generated"));
+    await vi.waitFor(() => expect(result.current.data?.recommendations[0]?.flows[0]?.status).toBe("ready"));
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     await act(async () => {

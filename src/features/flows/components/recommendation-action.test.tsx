@@ -13,6 +13,7 @@ import { fail, mockFetch, ok, renderWithQuery } from "@/features/test-utils/rend
 afterEach(() => {
   vi.unstubAllGlobals();
   push.mockReset();
+  window.localStorage.clear();
 });
 
 const base = doneRecommendations[0]!;
@@ -22,7 +23,25 @@ const SHA = "abc1234def5678900000000000000000000000ab";
 const PROJECT_ID = "proj/1";
 const listProps = { projectId: PROJECT_ID, analysisCommitSha: SHA };
 
-describe("recommendation card action area (D-42)", () => {
+type Flows = Recommendation["flows"];
+const n8nFlow = (status: Flows[number]["status"], n: number): Flows => [{ platform: "n8n", flowId: flowId(n), status }];
+
+/** Opens the Generate pop-up from the card. */
+async function openPicker() {
+  fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
+  return screen.findByRole("dialog");
+}
+
+/** Opens the pop-up and presses "Generate for n8n". */
+async function generateForN8n() {
+  const dialog = await openPicker();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Generate for n8n" }));
+  return dialog;
+}
+
+const bodyOf = (init: RequestInit | undefined) => JSON.parse(String(init?.body)) as unknown;
+
+describe("recommendation card action area (D-42, D-133)", () => {
   it("has no checkbox, no selected state, and no selected bar", () => {
     renderWithQuery(<RecommendationsList recommendations={doneRecommendations} {...listProps} />);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
@@ -37,39 +56,76 @@ describe("recommendation card action area (D-42)", () => {
     ).toBeInTheDocument();
   });
 
-  it("new without a flow: an enabled Generate flow with no hint and no link", () => {
-    renderWithQuery(<RecommendationsList recommendations={[rec({ status: "new", flowId: null })]} {...listProps} />);
+  it("flows []: no row, an enabled Generate flow with no hint and no link", () => {
+    renderWithQuery(<RecommendationsList recommendations={[rec({ flows: [] })]} {...listProps} />);
     const button = card().getByRole("button", { name: "Generate flow" });
     expect(button).toBeEnabled();
     expect(button).not.toHaveAttribute("aria-describedby");
     expect(card().queryByRole("link")).not.toBeInTheDocument();
+    expect(document.querySelector("[data-flow-row]")).toBeNull();
   });
 
-  it("new with a failed flow: the last-attempt text, View details, and an enabled Try again", () => {
-    renderWithQuery(<RecommendationsList recommendations={[rec({ status: "new", flowId: flowId(12) })]} {...listProps} />);
-    expect(card().getByText("The last attempt did not produce a flow.")).toBeInTheDocument();
-    expect(card().getByRole("link", { name: "View details" })).toHaveAttribute("href", `/flows/${flowId(12)}`);
-    expect(card().getByRole("button", { name: "Try again" })).toBeEnabled();
-    expect(card().queryByRole("button", { name: "Generate flow" })).not.toBeInTheDocument();
-  });
-
-  it("selected: Generating badge with View progress and no button", () => {
-    renderWithQuery(<RecommendationsList recommendations={[rec({ status: "selected", flowId: flowId(1) })]} {...listProps} />);
-    expect(card().getByText("Generating")).toBeInTheDocument();
-    expect(card().getByRole("link", { name: "View progress" })).toHaveAttribute("href", `/flows/${flowId(1)}`);
+  it("n8n ready: the row n8n · Flow ready · View and no Generate flow", () => {
+    renderWithQuery(<RecommendationsList recommendations={[rec({ flows: n8nFlow("ready", 2) })]} {...listProps} />);
+    const row = document.querySelector('[data-flow-row="n8n"]') as HTMLElement;
+    expect(row.textContent).toBe("Platform: n8n·Flow ready·View");
+    expect(within(row).getByText("Flow ready")).toBeInTheDocument();
+    expect(within(row).getByRole("link", { name: "View n8n flow" })).toHaveAttribute("href", `/flows/${flowId(2)}`);
     expect(card().queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("generated: Flow ready badge with Open flow and no button", () => {
-    renderWithQuery(<RecommendationsList recommendations={[rec({ status: "generated", flowId: flowId(2) })]} {...listProps} />);
-    expect(card().getByText("Flow ready")).toBeInTheDocument();
-    expect(card().getByRole("link", { name: "Open flow" })).toHaveAttribute("href", `/flows/${flowId(2)}`);
+  it("n8n generating: the row n8n · Generating · View progress with a spinner and no button", () => {
+    renderWithQuery(
+      <RecommendationsList recommendations={[rec({ flows: n8nFlow("generating", 1) })]} {...listProps} />,
+    );
+    const row = document.querySelector('[data-flow-row="n8n"]') as HTMLElement;
+    expect(row.textContent).toBe("Platform: n8n·Generating·View progress");
+    expect(row.querySelector(".animate-spin")).not.toBeNull();
+    expect(within(row).getByRole("link", { name: "View n8n flow progress" })).toHaveAttribute(
+      "href",
+      `/flows/${flowId(1)}`,
+    );
     expect(card().queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("n8n failed: the row n8n · Last attempt failed · View details and Generate flow; n8n is preselected", async () => {
+    renderWithQuery(<RecommendationsList recommendations={[rec({ flows: n8nFlow("failed", 12) })]} {...listProps} />);
+    const row = document.querySelector('[data-flow-row="n8n"]') as HTMLElement;
+    expect(row.textContent).toBe("Platform: n8n·Last attempt failed·View details");
+    expect(within(row).getByRole("link", { name: "View n8n flow details" })).toHaveAttribute(
+      "href",
+      `/flows/${flowId(12)}`,
+    );
+    expect(card().queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(card().queryByText("The last attempt did not produce a flow.")).not.toBeInTheDocument();
+    const dialog = await openPicker();
+    const n8n = within(dialog).getByRole("radio", { name: /^n8n/ });
+    expect(n8n).toHaveAttribute("aria-checked", "true");
+    expect(n8n).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("ignores the deprecated status and flowId (flows decides)", () => {
+    renderWithQuery(
+      <RecommendationsList
+        recommendations={[rec({ status: "generated", flowId: flowId(3), flows: [] })]}
+        {...listProps}
+      />,
+    );
+    expect(card().getByRole("button", { name: "Generate flow" })).toBeEnabled();
+    expect(card().queryByText("Flow ready")).not.toBeInTheDocument();
   });
 });
 
-describe("Generate flow (live, OC-8)", () => {
-  it("posts one id, shows Starting…, and goes to the new flow", async () => {
+describe("Generate flow opens the platform pop-up (Phase 5a, OC-26)", () => {
+  it("Generate flow opens the pop-up and sends no request", async () => {
+    const fetchMock = mockFetch([]);
+    renderWithQuery(<RecommendationsList recommendations={[rec({ flows: [] })]} {...listProps} />);
+    const dialog = await openPicker();
+    expect(within(dialog).getByText("Choose a platform")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  });
+
+  it("Generate for n8n posts once, shows Starting…, saves the choice after 202, and goes to the new flow", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -84,18 +140,20 @@ describe("Generate flow (live, OC-8)", () => {
         },
       },
     ]);
-    renderWithQuery(<RecommendationsList recommendations={[rec({ status: "new", flowId: null })]} {...listProps} />);
-    const button = card().getByRole("button", { name: "Generate flow" });
-    expect(button).toBeEnabled();
-    fireEvent.click(button);
-    expect(await card().findByRole("button", { name: "Starting…" })).toBeDisabled();
+    renderWithQuery(<RecommendationsList recommendations={[rec({ flows: [] })]} {...listProps} />);
+    const dialog = await generateForN8n();
+    expect(await within(dialog).findByRole("button", { name: "Starting…" })).toBeDisabled();
+    expect(window.localStorage.getItem(`fm:platform:${PROJECT_ID}`)).toBeNull();
     release();
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/flows/${flowId(7)}`));
-    const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({ recommendationIds: [base.id] });
+    const sent = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]![1]?.body).toBe(`{"recommendationIds":["${base.id}"],"platform":"n8n"}`);
+    expect(window.localStorage.getItem(`fm:platform:${PROJECT_ID}`)).toBe("n8n");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("a double-click on Generate flow posts { recommendationIds: [id] } exactly once and navigates", async () => {
+  it("a double-click on Generate for n8n posts { recommendationIds: [id], platform } exactly once and navigates", async () => {
     const fetchMock = mockFetch([
       {
         method: "POST",
@@ -103,19 +161,18 @@ describe("Generate flow (live, OC-8)", () => {
         respond: () => ok({ flowIds: [flowId(7)] }, 202),
       },
     ]);
-    renderWithQuery(<RecommendationsList recommendations={[rec({ status: "new", flowId: null })]} {...listProps} />);
-    const button = card().getByRole("button", { name: "Generate flow" });
+    renderWithQuery(<RecommendationsList recommendations={[rec({ flows: [] })]} {...listProps} />);
+    const dialog = await openPicker();
+    const button = within(dialog).getByRole("button", { name: "Generate for n8n" });
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/flows/${flowId(7)}`));
-    const sent = fetchMock.mock.calls
-      .filter(([, init]) => init?.method === "POST")
-      .map(([, init]) => JSON.parse(String(init?.body)) as unknown);
-    expect(sent).toEqual([{ recommendationIds: [base.id] }]);
+    const sent = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => bodyOf(init));
+    expect(sent).toEqual([{ recommendationIds: [base.id], platform: "n8n" }]);
     expect(push).toHaveBeenCalledTimes(1);
   });
 
-  it("Try again posts the same body and navigates to the new flow", async () => {
+  it("after a failed flow, Generate flow posts the same body and navigates to the new flow", async () => {
     const fetchMock = mockFetch([
       {
         method: "POST",
@@ -123,18 +180,32 @@ describe("Generate flow (live, OC-8)", () => {
         respond: () => ok({ flowIds: [flowId(8)] }, 202),
       },
     ]);
-    renderWithQuery(<RecommendationsList recommendations={[rec({ status: "new", flowId: flowId(12) })]} {...listProps} />);
-    fireEvent.click(card().getByRole("button", { name: "Try again" }));
+    renderWithQuery(<RecommendationsList recommendations={[rec({ flows: n8nFlow("failed", 12) })]} {...listProps} />);
+    await generateForN8n();
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/flows/${flowId(8)}`));
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({ recommendationIds: [base.id] });
+    expect(bodyOf(post[1])).toEqual({ recommendationIds: [base.id], platform: "n8n" });
   });
 
-  it("a failed start shows a plain notice inside the card", async () => {
+  it("Cancel and Esc close the pop-up without a request", async () => {
+    const fetchMock = mockFetch([]);
+    renderWithQuery(<RecommendationsList recommendations={[rec({ flows: [] })]} {...listProps} />);
+    let dialog = await openPicker();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    dialog = await openPicker();
+    await act(async () => {
+      fireEvent.keyDown(dialog, { key: "Escape" });
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  });
+
+  it("a failed start shows a plain notice inside the pop-up", async () => {
     mockFetch([{ method: "POST", match: () => true, respond: () => fail("INTERNAL", "boom", 500) }]);
-    renderWithQuery(<RecommendationsList recommendations={[rec({ status: "new", flowId: null })]} {...listProps} />);
-    fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
-    expect(await card().findByText("Could not start generation. Try again.")).toBeInTheDocument();
+    renderWithQuery(<RecommendationsList recommendations={[rec({ flows: [] })]} {...listProps} />);
+    const dialog = await generateForN8n();
+    expect(await within(dialog).findByText("Could not start generation. Try again.")).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
 });
@@ -146,7 +217,7 @@ const REFRESH_NOTICE =
 function renderNew(commitSha: string | null = SHA) {
   return renderWithQuery(
     <RecommendationsList
-      recommendations={[rec({ status: "new", flowId: null })]}
+      recommendations={[rec({ flows: [] })]}
       projectId={PROJECT_ID}
       analysisCommitSha={commitSha}
     />,
@@ -156,8 +227,29 @@ function renderNew(commitSha: string | null = SHA) {
 const posts = (fetchMock: ReturnType<typeof mockFetch>) =>
   fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
 
-describe("generate errors inside the card (OC-4)", () => {
+describe("generate errors inside the pop-up (OC-4, Phase 5a)", () => {
   const cases: { code: string; message: string; status: number; notice: string; text: string }[] = [
+    {
+      code: "VALIDATION_ERROR",
+      message: "A flow for n8n already exists for this recommendation.",
+      status: 400,
+      notice: "generate-validation",
+      text: "A flow for n8n already exists for this recommendation.",
+    },
+    {
+      code: "VALIDATION_ERROR",
+      message: "Can't build this on n8n. Needs branching.",
+      status: 400,
+      notice: "generate-validation",
+      text: "Can't build this on n8n. Needs branching.",
+    },
+    {
+      code: "VALIDATION_ERROR",
+      message: "Make is coming soon. Choose an available platform.",
+      status: 400,
+      notice: "generate-validation",
+      text: "Make is coming soon. Choose an available platform.",
+    },
     {
       code: "VALIDATION_ERROR",
       message: "A flow already exists for this recommendation.",
@@ -210,13 +302,12 @@ describe("generate errors inside the card (OC-4)", () => {
   ];
 
   for (const c of cases) {
-    it(`${c.code} (${c.status}) "${c.message}" shows its notice inside the card and does not navigate`, async () => {
-        mockFetch([{ method: "POST", match: (u) => u === GENERATE_URL, respond: () => fail(c.code, c.message, c.status) }]);
+    it(`${c.code} (${c.status}) "${c.message}" shows its notice inside the pop-up and does not navigate`, async () => {
+      mockFetch([{ method: "POST", match: (u) => u === GENERATE_URL, respond: () => fail(c.code, c.message, c.status) }]);
       renderNew();
-      fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
-      expect(await card().findByText(c.text)).toBeInTheDocument();
-      const cardEl = document.querySelector(`[data-recommendation="${base.id}"]`) as HTMLElement;
-      expect(cardEl.querySelector(`[data-notice="${c.notice}"]`)).not.toBeNull();
+      const dialog = await generateForN8n();
+      expect(await within(dialog).findByText(c.text)).toBeInTheDocument();
+      expect(dialog.querySelector(`[data-notice="${c.notice}"]`)).not.toBeNull();
       expect(push).not.toHaveBeenCalled();
     });
   }
@@ -224,8 +315,8 @@ describe("generate errors inside the card (OC-4)", () => {
   it("GITHUB_REFRESH_REQUIRED shows the Refresh repository access link", async () => {
     mockFetch([{ method: "POST", match: () => true, respond: () => fail("GITHUB_REFRESH_REQUIRED", "x", 403) }]);
     renderNew();
-    fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
-    expect(await card().findByRole("link", { name: "Refresh repository access" })).toHaveAttribute(
+    const dialog = await generateForN8n();
+    expect(await within(dialog).findByRole("link", { name: "Refresh repository access" })).toHaveAttribute(
       "href",
       "/api/github/authorize",
     );
@@ -239,8 +330,18 @@ describe("generate errors inside the card (OC-4)", () => {
       }),
     );
     renderNew();
-    fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
-    expect(await card().findByText("Could not start generation. Try again.")).toBeInTheDocument();
+    const dialog = await generateForN8n();
+    expect(await within(dialog).findByText("Could not start generation. Try again.")).toBeInTheDocument();
+  });
+
+  it("closing the pop-up clears its error; the card shows no notice", async () => {
+    mockFetch([{ method: "POST", match: () => true, respond: () => fail("INTERNAL", "boom", 500) }]);
+    renderNew();
+    const dialog = await generateForN8n();
+    await within(dialog).findByText("Could not start generation. Try again.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.querySelector("[data-notice]")).toBeNull();
   });
 });
 
@@ -265,9 +366,12 @@ describe("stale-analysis dialog (OC-5)", () => {
   it("a 409 stale envelope opens the dialog with the exact title, body, and 7-character sha; no inline notice", async () => {
     staleThen(() => ok({ flowIds: [flowId(9)] }, 202));
     renderNew();
-    fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
+    await generateForN8n();
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveAccessibleName(TITLE);
+    // The platform pop-up closes when the stale dialog opens.
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(window.localStorage.getItem(`fm:platform:${PROJECT_ID}`)).toBeNull();
     expect(within(dialog).getByText(SHA.slice(0, 7))).toHaveClass("font-mono");
     expect(dialog.textContent).toContain(`${BODY_PREFIX} ${SHA.slice(0, 7)}.`);
     expect(document.querySelector("[data-notice]")).toBeNull();
@@ -277,7 +381,7 @@ describe("stale-analysis dialog (OC-5)", () => {
   it("the body ends without a sha when the analysis commitSha is null", async () => {
     staleThen(() => ok({ flowIds: [flowId(9)] }, 202));
     renderNew(null);
-    fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
+    await generateForN8n();
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(`${BODY_PREFIX}.`)).toBeInTheDocument();
   });
@@ -285,32 +389,39 @@ describe("stale-analysis dialog (OC-5)", () => {
   it("Generate anyway posts allowStale once, closes the dialog, and navigates", async () => {
     const fetchMock = staleThen(() => ok({ flowIds: [flowId(9)] }, 202));
     renderNew();
-    fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
+    await generateForN8n();
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Generate anyway" }));
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/flows/${flowId(9)}`));
     const sent = posts(fetchMock).map(([, init]) => JSON.parse(String(init?.body)) as unknown);
-    expect(sent).toEqual([{ recommendationIds: [base.id] }, { recommendationIds: [base.id], allowStale: true }]);
+    expect(sent).toEqual([
+      { recommendationIds: [base.id], platform: "n8n" },
+      { recommendationIds: [base.id], allowStale: true, platform: "n8n" },
+    ]);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(window.localStorage.getItem(`fm:platform:${PROJECT_ID}`)).toBe("n8n");
   });
 
   it("a double-click on Generate anyway sends exactly one allowStale POST (R3bu-1)", async () => {
     const fetchMock = staleThen(() => ok({ flowIds: [flowId(9)] }, 202));
     renderNew();
-    fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
+    await generateForN8n();
     const button = within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Generate anyway" });
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(push).toHaveBeenCalledWith(`/flows/${flowId(9)}`));
     const sent = posts(fetchMock).map(([, init]) => JSON.parse(String(init?.body)) as unknown);
-    expect(sent).toEqual([{ recommendationIds: [base.id] }, { recommendationIds: [base.id], allowStale: true }]);
+    expect(sent).toEqual([
+      { recommendationIds: [base.id], platform: "n8n" },
+      { recommendationIds: [base.id], allowStale: true, platform: "n8n" },
+    ]);
     expect(push).toHaveBeenCalledTimes(1);
   });
 
   it("an error from Generate anyway shows through the card notice", async () => {
     staleThen(() => fail("DAILY_CAP_REACHED", "cap", 429));
     renderNew();
-    fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
+    await generateForN8n();
     fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Generate anyway" }));
     expect(
       await card().findByText("Daily limit reached (30 flows per day). It resets at 00:00 UTC."),
@@ -321,7 +432,7 @@ describe("stale-analysis dialog (OC-5)", () => {
   it("Re-analyze links to the project page", async () => {
     staleThen(() => ok({ flowIds: [flowId(9)] }, 202));
     renderNew();
-    fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
+    await generateForN8n();
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByRole("link", { name: "Re-analyze" })).toHaveAttribute(
       "href",
@@ -332,7 +443,7 @@ describe("stale-analysis dialog (OC-5)", () => {
   it("Esc closes the dialog without a request", async () => {
     const fetchMock = staleThen(() => ok({ flowIds: [flowId(9)] }, 202));
     renderNew();
-    fireEvent.click(card().getByRole("button", { name: "Generate flow" }));
+    await generateForN8n();
     const dialog = await screen.findByRole("alertdialog");
     await act(async () => {
       fireEvent.keyDown(dialog, { key: "Escape" });

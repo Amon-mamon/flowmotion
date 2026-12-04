@@ -8,14 +8,17 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+import { RecommendationsList } from "@/features/analysis/components/recommendations-list";
+import { doneRecommendations } from "@/features/analysis/fixtures";
+import type { Recommendation } from "@/features/analysis/schemas";
+import { flowId } from "@/features/flows/fixtures";
 import { PlatformPickerDialog } from "@/features/platforms/components/platform-picker-dialog";
-import { fail, mockFetch, ok, renderWithQuery } from "@/features/test-utils/render";
-import type { PlatformId } from "@/schemas/platform";
+import { mockFetch, ok, renderWithQuery } from "@/features/test-utils/render";
+import type { LivePlatformId } from "@/schemas/platform";
 
 const projectId = "0b6a2c1e-1111-4a1a-9c1a-000000000001";
-const analysisId = "5c1d8e2f-3333-4c3c-8e3c-000000000099";
 const key = `fm:platform:${projectId}`;
-const analyzeUrl = `/api/projects/${projectId}/analyze`;
+const GENERATE_URL = "/api/recommendations/generate";
 
 afterEach(() => {
   storageSpies.splice(0).forEach((spy) => spy.mockRestore());
@@ -34,50 +37,43 @@ function spyStorage(method: "getItem" | "setItem", impl: (...args: string[]) => 
   return spy;
 }
 
-const onClose = vi.fn();
+const base = doneRecommendations[0]!;
+const rec = (overrides: Partial<Recommendation> = {}): Recommendation => ({ ...base, ...overrides });
 
-function Harness({ initialPlatform }: { initialPlatform?: PlatformId }) {
-  const [open, setOpen] = useState(true);
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)}>
-        Open chooser
-      </button>
-      <PlatformPickerDialog
-        projectId={projectId}
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) onClose();
-        }}
-        initialPlatform={initialPlatform}
-      />
-    </>
+const unsupportedN8n: Recommendation["platformSupport"] = [
+  { platform: "n8n", supported: false, reason: "Needs branching" },
+  { platform: "make", supported: false, reason: "Coming soon" },
+  { platform: "activepieces", supported: false, reason: "Coming soon" },
+  { platform: "zapier", supported: false, reason: "Coming soon" },
+];
+
+function serveGenerate() {
+  return mockFetch([{ method: "POST", match: (u) => u === GENERATE_URL, respond: () => ok({ flowIds: [flowId(7)] }, 202) }]);
+}
+
+const posts = (fetchMock: ReturnType<typeof mockFetch>) =>
+  fetchMock.mock.calls.filter(([u, init]) => u === GENERATE_URL && init?.method === "POST");
+
+/** Renders the card and opens the pop-up with "Generate flow". */
+async function openFromCard(recommendation: Recommendation = rec()) {
+  renderWithQuery(
+    <RecommendationsList recommendations={[recommendation]} projectId={projectId} analysisCommitSha={null} />,
   );
+  fireEvent.click(screen.getByRole("button", { name: "Generate flow" }));
+  return screen.findByRole("dialog");
 }
 
-function serveAnalyze(respond: () => { status?: number; body: unknown } | Promise<{ status?: number; body: unknown }> = () =>
-  ok({ analysisId }, 202)) {
-  return mockFetch([{ method: "POST", match: (u) => u === analyzeUrl, respond }]);
-}
+const radio = (dialog: HTMLElement, name: string) => within(dialog).getByRole("radio", { name: new RegExp(`^${name}`) });
 
-const analyzeCalls = (fetchMock: ReturnType<typeof mockFetch>) =>
-  fetchMock.mock.calls.filter(([u, init]) => u === analyzeUrl && init?.method === "POST");
-
-const radio = (name: string) => screen.getByRole("radio", { name: new RegExp(`^${name}`) });
-
-describe("PlatformPickerDialog (Phase 5a, OC-25)", () => {
-  it("title, description, and four cards in PLATFORM_IDS order with exact copy and badges", () => {
-    serveAnalyze();
-    renderWithQuery(<Harness />);
-    const dialog = screen.getByRole("dialog");
+describe("Generate platform pop-up (Phase 5a, OC-26)", () => {
+  it("title, description, and four cards in PLATFORM_IDS order with exact copy and badges", async () => {
+    serveGenerate();
+    const dialog = await openFromCard();
     expect(within(dialog).getByText("Choose a platform")).toBeInTheDocument();
     expect(
-      within(dialog).getByText(
-        "Flow Motion suggests only automations that can be built on the platform you choose. You choose each time you analyze.",
-      ),
+      within(dialog).getByText("Choose where this automation will be built. Platforms that can't build it show why."),
     ).toBeInTheDocument();
-    const group = screen.getByRole("radiogroup", { name: "Automation platform" });
+    const group = within(dialog).getByRole("radiogroup", { name: "Automation platform" });
     const cards = within(group).getAllByRole("radio");
     expect(cards.map((c) => c.getAttribute("data-platform"))).toEqual(["n8n", "make", "activepieces", "zapier"]);
     const expected = [
@@ -93,154 +89,158 @@ describe("PlatformPickerDialog (Phase 5a, OC-25)", () => {
       if (soon) {
         expect(within(card).getByText("Coming soon")).toBeInTheDocument();
         expect(card).toHaveAttribute("aria-disabled", "true");
+        // The "Coming soon" reason is not repeated as a line.
+        expect(within(card).getAllByText("Coming soon")).toHaveLength(1);
       } else {
         expect(within(card).queryByText("Coming soon")).not.toBeInTheDocument();
         expect(card).not.toHaveAttribute("aria-disabled");
       }
     });
-    expect(screen.getByRole("button", { name: "Analyze for n8n" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Generate for n8n" })).toBeEnabled();
+    expect(within(dialog).queryByTestId("platform-none-selectable")).not.toBeInTheDocument();
   });
 
-  it("nothing stored: n8n preselected and the only card in the tab order", () => {
-    serveAnalyze();
-    renderWithQuery(<Harness />);
-    expect(radio("n8n")).toHaveAttribute("aria-checked", "true");
-    expect(radio("n8n")).toHaveAttribute("tabindex", "0");
+  it.each([null, "n8n", "make", "garbage"])("stored %j: n8n preselected and the only card in the tab order", async (value) => {
+    if (value !== null) window.localStorage.setItem(key, value);
+    serveGenerate();
+    const dialog = await openFromCard();
+    expect(radio(dialog, "n8n")).toHaveAttribute("aria-checked", "true");
+    expect(radio(dialog, "n8n")).toHaveAttribute("tabindex", "0");
     for (const name of ["Make", "Activepieces", "Zapier"]) {
-      expect(radio(name)).toHaveAttribute("aria-checked", "false");
-      expect(radio(name)).toHaveAttribute("tabindex", "-1");
+      expect(radio(dialog, name)).toHaveAttribute("aria-checked", "false");
+      expect(radio(dialog, name)).toHaveAttribute("tabindex", "-1");
     }
   });
 
-  it.each(["n8n", "make", "garbage"])("stored %j: n8n preselected", (value) => {
-    window.localStorage.setItem(key, value);
-    serveAnalyze();
-    renderWithQuery(<Harness />);
-    expect(radio("n8n")).toHaveAttribute("aria-checked", "true");
-    expect(radio("Make")).toHaveAttribute("aria-checked", "false");
+  it("throwing localStorage (getItem and setItem) changes nothing visible", async () => {
+    spyStorage("getItem", () => {
+      throw new Error("blocked");
+    });
+    spyStorage("setItem", () => {
+      throw new Error("blocked");
+    });
+    const fetchMock = serveGenerate();
+    const dialog = await openFromCard();
+    expect(radio(dialog, "n8n")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Generate for n8n" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith(`/flows/${flowId(7)}`));
+    expect(posts(fetchMock)).toHaveLength(1);
   });
 
-  it("Retry with a coming-soon analysis platform falls back to n8n", () => {
-    serveAnalyze();
-    renderWithQuery(<Harness initialPlatform="make" />);
-    expect(radio("n8n")).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("coming-soon cards cannot be selected by click, Enter, Space, or arrow keys", () => {
-    serveAnalyze();
-    renderWithQuery(<Harness />);
+  it("coming-soon cards cannot be selected by click, Enter / Space, or arrow keys", async () => {
+    serveGenerate();
+    const dialog = await openFromCard();
     for (const name of ["Make", "Activepieces", "Zapier"]) {
-      fireEvent.click(radio(name));
-      fireEvent.keyDown(radio(name), { key: "Enter" });
-      fireEvent.keyDown(radio(name), { key: " " });
-      expect(radio(name)).toHaveAttribute("aria-checked", "false");
+      const card = radio(dialog, name);
+      fireEvent.click(card);
+      fireEvent.keyDown(card, { key: "Enter" });
+      fireEvent.keyDown(card, { key: " " });
+      expect(card).toHaveAttribute("aria-checked", "false");
     }
+    const n8n = radio(dialog, "n8n");
     for (const arrow of ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"]) {
-      fireEvent.keyDown(radio("n8n"), { key: arrow });
-      expect(radio("n8n")).toHaveAttribute("aria-checked", "true");
-      expect(radio("n8n")).toHaveFocus();
+      fireEvent.keyDown(n8n, { key: arrow });
+      expect(n8n).toHaveAttribute("aria-checked", "true");
     }
-    expect(screen.getAllByRole("radio", { checked: true })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Analyze for n8n" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Generate for n8n" })).toBeEnabled();
   });
 
-  it("Analyze for n8n posts once with {\"platform\":\"n8n\"}; storage written only after 202; then navigates", async () => {
-    let release: (value: { status: number; body: unknown }) => void = () => {};
-    const fetchMock = serveAnalyze(() => new Promise((resolve) => (release = resolve)));
-    renderWithQuery(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Analyze for n8n" }));
-    expect(await screen.findByRole("button", { name: "Starting…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
-    await waitFor(() => expect(analyzeCalls(fetchMock)).toHaveLength(1));
-    expect(window.localStorage.getItem(key)).toBeNull();
-    release(ok({ analysisId }, 202));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(`/projects/${projectId}/analysis/${analysisId}`));
-    expect(window.localStorage.getItem(key)).toBe("n8n");
-    const calls = analyzeCalls(fetchMock);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]![1]?.body).toBe('{"platform":"n8n"}');
-    expect(onClose).toHaveBeenCalled();
+  it("n8n unsupported: aria-disabled with its reason, nothing selected, primary disabled, and the none line", async () => {
+    const fetchMock = serveGenerate();
+    const dialog = await openFromCard(rec({ platformSupport: unsupportedN8n }));
+    const n8n = radio(dialog, "n8n");
+    expect(n8n).toHaveAttribute("aria-disabled", "true");
+    expect(n8n).toHaveAttribute("data-state", "unsupported");
+    expect(within(n8n).getByText("Not available")).toBeInTheDocument();
+    const reason = within(n8n).getByText("Needs branching");
+    expect(n8n.getAttribute("aria-describedby")).toBe(reason.id);
+    expect(n8n).toHaveAccessibleDescription("Needs branching");
+    fireEvent.click(n8n);
+    fireEvent.keyDown(n8n, { key: "Enter" });
+    fireEvent.keyDown(n8n, { key: " " });
+    fireEvent.keyDown(n8n, { key: "ArrowDown" });
+    fireEvent.keyDown(n8n, { key: "ArrowUp" });
+    for (const card of within(dialog).getAllByRole("radio")) {
+      expect(card).toHaveAttribute("aria-checked", "false");
+    }
+    expect(within(dialog).getByText("No available platform can build this automation yet.")).toBeInTheDocument();
+    const primary = within(dialog).getByRole("button", { name: "Generate flow" });
+    expect(primary).toBeDisabled();
+    fireEvent.click(primary);
+    expect(posts(fetchMock)).toHaveLength(0);
   });
 
   it("Cancel closes without a request", async () => {
-    const fetchMock = serveAnalyze();
-    renderWithQuery(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const fetchMock = serveGenerate();
+    const dialog = await openFromCard();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(analyzeCalls(fetchMock)).toHaveLength(0);
-  });
-
-  it("Esc closes without a request", async () => {
-    const fetchMock = serveAnalyze();
-    renderWithQuery(<Harness />);
-    fireEvent.keyDown(radio("n8n"), { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(analyzeCalls(fetchMock)).toHaveLength(0);
-  });
-
-  it("a throwing localStorage changes nothing visible and the analysis still starts", async () => {
-    const getItem = spyStorage("getItem", () => {
-      throw new Error("blocked");
-    });
-    const setItem = spyStorage("setItem", () => {
-      throw new Error("blocked");
-    });
-    const fetchMock = serveAnalyze();
-    renderWithQuery(<Harness />);
-    expect(radio("n8n")).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Analyze for n8n" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith(`/projects/${projectId}/analysis/${analysisId}`));
-    expect(analyzeCalls(fetchMock)).toHaveLength(1);
-    expect(getItem).toHaveBeenCalled();
-    expect(setItem).toHaveBeenCalled();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it.each([
-    ["VALIDATION_ERROR", 400, "Make is coming soon. Choose an available platform."],
-    ["DAILY_CAP_REACHED", 429, "Daily limit reached (10 analyses per day). It resets at 00:00 UTC."],
-    ["RATE_LIMITED", 429, "Too many requests, try again in a minute"],
-  ] as const)("%s shows inline in the dialog with today's copy; nothing stored", async (code, status, text) => {
-    serveAnalyze(() => fail(code, "Make is coming soon. Choose an available platform.", status));
-    renderWithQuery(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Analyze for n8n" }));
-    const dialog = screen.getByRole("dialog");
-    expect(await within(dialog).findByText(text)).toBeInTheDocument();
-    expect(push).not.toHaveBeenCalled();
+    expect(posts(fetchMock)).toHaveLength(0);
     expect(window.localStorage.getItem(key)).toBeNull();
-    expect(screen.getByRole("button", { name: "Analyze for n8n" })).toBeEnabled();
   });
+});
 
-  it("GITHUB_REFRESH_REQUIRED shows the refresh notice and action inside the dialog", async () => {
-    serveAnalyze(() => fail("GITHUB_REFRESH_REQUIRED", "Refresh repository access to continue.", 403));
-    renderWithQuery(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Analyze for n8n" }));
-    const dialog = screen.getByRole("dialog");
-    expect(await within(dialog).findByRole("link", { name: "Refresh repository access" })).toHaveAttribute(
-      "href",
-      "/api/github/authorize",
+/** Direct harness for states the card cannot reach while n8n is the only live platform. */
+function Harness({
+  flows,
+  platformSupport = base.platformSupport,
+  onGenerate = () => {},
+}: {
+  flows: Recommendation["flows"];
+  platformSupport?: Recommendation["platformSupport"];
+  onGenerate?: (platform: LivePlatformId) => void;
+}) {
+  const [open, setOpen] = useState(true);
+  return (
+    <PlatformPickerDialog
+      projectId={projectId}
+      recommendationId={base.id}
+      platformSupport={platformSupport}
+      flows={flows}
+      open={open}
+      onOpenChange={setOpen}
+      onGenerate={onGenerate}
+      pending={false}
+      error={null}
+    />
+  );
+}
+
+describe("Generate pop-up: already generated (D-131, D-133)", () => {
+  it.each(["generating", "ready"] as const)(
+    "n8n %s: Already generated, aria-disabled, never preselected, skipped by arrows; the all-generated line",
+    (status) => {
+      window.localStorage.setItem(key, "n8n");
+      const onGenerate = vi.fn();
+      renderWithQuery(<Harness flows={[{ platform: "n8n", flowId: flowId(1), status }]} onGenerate={onGenerate} />);
+      const dialog = screen.getByRole("dialog");
+      const n8n = radio(dialog, "n8n");
+      expect(n8n).toHaveAttribute("aria-disabled", "true");
+      expect(n8n).toHaveAttribute("aria-checked", "false");
+      expect(within(n8n).getByText("Already generated")).toBeInTheDocument();
+      expect(n8n).not.toHaveAttribute("aria-describedby");
+      fireEvent.click(n8n);
+      fireEvent.keyDown(n8n, { key: "ArrowDown" });
+      fireEvent.keyDown(n8n, { key: "Enter" });
+      expect(n8n).toHaveAttribute("aria-checked", "false");
+      expect(
+        within(dialog).getByText("Every available platform already has a flow for this automation."),
+      ).toBeInTheDocument();
+      const primary = within(dialog).getByRole("button", { name: "Generate flow" });
+      expect(primary).toBeDisabled();
+      fireEvent.click(primary);
+      expect(onGenerate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("n8n failed: selectable and preselected", () => {
+    const onGenerate = vi.fn();
+    renderWithQuery(
+      <Harness flows={[{ platform: "n8n", flowId: flowId(1), status: "failed" }]} onGenerate={onGenerate} />,
     );
-  });
-
-  it("server text is rendered as plain text", async () => {
-    serveAnalyze(() => fail("VALIDATION_ERROR", "<b>Choose a platform.</b>", 400));
-    renderWithQuery(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Analyze for n8n" }));
-    expect(await screen.findByText("<b>Choose a platform.</b>")).toBeInTheDocument();
-    expect(screen.getByRole("dialog").querySelector("b")).toBeNull();
-  });
-
-  it("re-opening clears the previous error and reads storage again", async () => {
-    serveAnalyze(() => fail("RATE_LIMITED", "slow down", 429));
-    renderWithQuery(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Analyze for n8n" }));
-    expect(await screen.findByText("Too many requests, try again in a minute")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    const getItem = spyStorage("getItem", () => "n8n");
-    fireEvent.click(screen.getByRole("button", { name: "Open chooser" }));
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(getItem).toHaveBeenCalledWith(key);
-    expect(screen.queryByText("Too many requests, try again in a minute")).not.toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(radio(dialog, "n8n")).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Generate for n8n" }));
+    expect(onGenerate).toHaveBeenCalledWith("n8n");
   });
 });

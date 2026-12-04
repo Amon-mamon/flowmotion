@@ -13,78 +13,107 @@ import { GenerateErrorNotice } from "@/features/flows/components/generate-error-
 import { StaleAnalysisDialog } from "@/features/flows/components/stale-analysis-dialog";
 import { FLOW_COPY } from "@/features/flows/copy";
 import { useGenerate } from "@/features/flows/queries";
+import { PlatformPickerDialog } from "@/features/platforms/components/platform-picker-dialog";
+import { PlatformTag } from "@/features/platforms/components/platform-tag";
+import { PLATFORM_UI_COPY, showGenerateButton } from "@/features/platforms/platforms";
+import { saveLastPlatform } from "@/features/platforms/platform-storage";
+import { PLATFORM_LABELS, type LivePlatformId } from "@/schemas/platform";
 
 const linkClass = "text-sm text-primary underline-offset-4 hover:underline";
 const flowHref = (flowId: string) => `/flows/${encodeURIComponent(flowId)}`;
 
+type RecommendationFlow = Recommendation["flows"][number];
+
+const Dot = () => (
+  <span aria-hidden="true" className="text-muted-foreground">
+    ·
+  </span>
+);
+
+/** One row per existing flow, by platform (design.md "Card action area", D-133). */
+function FlowRow({ flow }: { flow: RecommendationFlow }) {
+  const label = PLATFORM_LABELS[flow.platform];
+  const href = flowHref(flow.flowId);
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-flow-row={flow.platform} data-flow-status={flow.status}>
+      <PlatformTag platform={flow.platform} />
+      <Dot />
+      {flow.status === "ready" ? (
+        <>
+          <Badge variant="outline" className="rounded-lg border-primary text-primary">
+            <CheckIcon aria-hidden="true" />
+            {PLATFORM_UI_COPY.rowReady}
+          </Badge>
+          <Dot />
+          <Link href={href} className={linkClass} aria-label={PLATFORM_UI_COPY.rowViewName(label)}>
+            {PLATFORM_UI_COPY.rowView}
+          </Link>
+        </>
+      ) : flow.status === "generating" ? (
+        <>
+          <Badge variant="secondary">
+            <Loader2Icon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+            {PLATFORM_UI_COPY.rowGenerating}
+          </Badge>
+          <Dot />
+          <Link href={href} className={linkClass} aria-label={PLATFORM_UI_COPY.rowViewProgressName(label)}>
+            {PLATFORM_UI_COPY.rowViewProgress}
+          </Link>
+        </>
+      ) : (
+        <>
+          <span className="text-sm text-muted-foreground">{PLATFORM_UI_COPY.rowFailed}</span>
+          <Dot />
+          <Link href={href} className={linkClass} aria-label={PLATFORM_UI_COPY.rowViewDetailsName(label)}>
+            {PLATFORM_UI_COPY.rowViewDetails}
+          </Link>
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
  * Action area at the bottom of a recommendation card (design.md "Card action
- * area", D-42): one deliberate "Generate flow" per card, no selection state.
+ * area", D-42, D-133): one row per platform flow from `flows`, then "Generate
+ * flow", which opens the platform pop-up. Never reads the deprecated
+ * `status` / `flowId`.
  */
 export function RecommendationAction({
   recommendation,
   projectId,
   analysisCommitSha,
 }: {
-  recommendation: Pick<Recommendation, "id" | "status" | "flowId">;
+  recommendation: Pick<Recommendation, "id" | "platformSupport" | "flows">;
   projectId: string;
   analysisCommitSha: string | null;
 }) {
-  const { id, status, flowId } = recommendation;
+  const { id, platformSupport, flows } = recommendation;
   const router = useRouter();
   const generate = useGenerate();
-  const [staleOpen, setStaleOpen] = useState(false);
-  // Guards "Generate anyway" against a second click before React re-renders (R3bu-1).
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [stalePlatform, setStalePlatform] = useState<LivePlatformId | null>(null);
+  // Guards against a second click before React re-renders (R3bu-1).
   const inFlight = useRef(false);
 
-  if (status === "selected") {
-    return (
-      <div className="flex flex-wrap items-center gap-3" data-action="generating">
-        <Badge variant="secondary">
-          <Loader2Icon aria-hidden="true" className="animate-spin" />
-          {FLOW_COPY.generatingBadge}
-        </Badge>
-        {flowId !== null ? (
-          <Link href={flowHref(flowId)} className={linkClass}>
-            {FLOW_COPY.viewProgress}
-          </Link>
-        ) : null}
-      </div>
-    );
-  }
-
-  if (status === "generated") {
-    return (
-      <div className="flex flex-wrap items-center gap-3" data-action="ready">
-        <Badge variant="outline" className="rounded-lg border-primary text-primary">
-          <CheckIcon aria-hidden="true" />
-          {FLOW_COPY.flowReady}
-        </Badge>
-        {flowId !== null ? (
-          <Link href={flowHref(flowId)} className={linkClass}>
-            {FLOW_COPY.openFlow}
-          </Link>
-        ) : null}
-      </div>
-    );
-  }
-
-  // `new`: first attempt, or "Try again" when the newest flow failed (D-41).
-  const retry = flowId !== null;
-  const start = (allowStale: boolean) => {
+  const start = (platform: LivePlatformId, allowStale: boolean) => {
     if (inFlight.current || generate.isPending) return;
     inFlight.current = true;
     generate.mutate(
-      allowStale ? { recommendationId: id, allowStale: true } : { recommendationId: id },
+      allowStale ? { recommendationId: id, platform, allowStale: true } : { recommendationId: id, platform },
       {
         onSuccess: ({ flowIds }) => {
+          // Remember the choice only after HTTP 202 (blocked storage changes nothing).
+          saveLastPlatform(projectId, platform);
+          setPickerOpen(false);
           const created = flowIds[0];
           if (created !== undefined) router.push(flowHref(created));
         },
         onError: (error) => {
-          // The stale case asks first (design.md); "Generate anyway" repeats with allowStale.
+          // The stale case closes the pop-up and asks first; "Generate anyway" repeats with allowStale.
           if (!allowStale && error instanceof ApiError && error.code === "PROJECT_STALE_ANALYSIS") {
-            setStaleOpen(true);
+            setPickerOpen(false);
+            setStalePlatform(platform);
           }
         },
         onSettled: () => {
@@ -93,32 +122,55 @@ export function RecommendationAction({
       },
     );
   };
+
+  const openPicker = () => {
+    generate.reset();
+    setPickerOpen(true);
+  };
+  const onPickerOpenChange = (open: boolean) => {
+    if (!open) generate.reset();
+    setPickerOpen(open);
+  };
   const generateAnyway = () => {
-    if (!staleOpen) return;
-    setStaleOpen(false);
-    start(true);
+    if (stalePlatform === null) return;
+    const platform = stalePlatform;
+    setStalePlatform(null);
+    start(platform, true);
   };
 
+  const showButton = showGenerateButton(platformSupport, flows);
+
   return (
-    <div className="flex flex-col gap-2" data-action={retry ? "retry" : "new"}>
-      {retry ? (
-        <p className="text-sm text-muted-foreground">
-          {FLOW_COPY.lastAttemptFailed}{" "}
-          <Link href={flowHref(flowId)} className={linkClass}>
-            {FLOW_COPY.viewDetails}
-          </Link>
-        </p>
+    <div className="flex flex-col gap-2" data-action="platforms">
+      {flows.map((flow) => (
+        <FlowRow key={flow.platform} flow={flow} />
+      ))}
+      {showButton ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" disabled={generate.isPending} onClick={openPicker}>
+            <WorkflowIcon aria-hidden="true" />
+            {FLOW_COPY.generate}
+          </Button>
+        </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" disabled={generate.isPending} onClick={() => start(false)}>
-          <WorkflowIcon aria-hidden="true" />
-          {generate.isPending ? FLOW_COPY.generatePending : retry ? FLOW_COPY.tryAgain : FLOW_COPY.generate}
-        </Button>
-      </div>
-      {generate.isError ? <GenerateErrorNotice error={generate.error} /> : null}
+      {/* Errors from "Generate anyway" (the pop-up is closed then). */}
+      {!pickerOpen && generate.isError ? <GenerateErrorNotice error={generate.error} /> : null}
+      <PlatformPickerDialog
+        projectId={projectId}
+        recommendationId={id}
+        platformSupport={platformSupport}
+        flows={flows}
+        open={pickerOpen}
+        onOpenChange={onPickerOpenChange}
+        onGenerate={(platform) => start(platform, false)}
+        pending={generate.isPending}
+        error={generate.isError ? generate.error : null}
+      />
       <StaleAnalysisDialog
-        open={staleOpen}
-        onOpenChange={setStaleOpen}
+        open={stalePlatform !== null}
+        onOpenChange={(open) => {
+          if (!open) setStalePlatform(null);
+        }}
         projectId={projectId}
         analysisCommitSha={analysisCommitSha}
         onGenerateAnyway={generateAnyway}

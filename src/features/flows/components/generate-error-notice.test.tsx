@@ -14,6 +14,16 @@ describe("GenerateErrorNotice (design.md Card action area)", () => {
     expect(notice()).toBe("generate-validation");
   });
 
+  it.each([
+    "A flow for n8n already exists for this recommendation.",
+    "Can't build this on n8n. Needs branching.",
+    "Make is coming soon. Choose an available platform.",
+  ])("Phase 5a VALIDATION_ERROR %j shows as plain text", (message) => {
+    render(<GenerateErrorNotice error={new ApiError("VALIDATION_ERROR", message, 400)} />);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(notice()).toBe("generate-validation");
+  });
+
   it("a server message with markup renders literally", () => {
     render(<GenerateErrorNotice error={new ApiError("VALIDATION_ERROR", "<b>x</b>", 400)} />);
     expect(screen.getByText("<b>x</b>")).toBeInTheDocument();

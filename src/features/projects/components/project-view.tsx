@@ -16,9 +16,10 @@ import { ApiError } from "@/features/api/client";
 import { ReanalyzeButton, ReconnectNotice, StaleNotice } from "@/features/analysis/components/analysis-notices";
 import { AnalysisStatusLabel } from "@/features/analysis/components/analysis-status-label";
 import { AnalyzeAction, analysisHref, findActiveAnalysis } from "@/features/analysis/components/analyze-action";
+import { AnalyzeErrorNotice } from "@/features/analysis/components/analyze-error-notice";
 import { COPY, shortSha } from "@/features/analysis/copy";
 import { isActiveStatus } from "@/features/analysis/schemas";
-import { PlatformPickerDialog } from "@/features/platforms/components/platform-picker-dialog";
+import { useStartAnalysis } from "@/features/analysis/use-start-analysis";
 import { DeleteProjectDialog } from "@/features/projects/components/delete-project-dialog";
 import { ProjectStatusBadge } from "@/features/projects/components/project-status-badge";
 import { historyCountText } from "@/features/projects/copy";
@@ -72,7 +73,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
 function ProjectBody({ project }: { project: ProjectDetail }) {
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
-  const [choosing, setChoosing] = useState(false);
+  const start = useStartAnalysis(project.id);
   const disconnected = project.installationId === null;
   const active = findActiveAnalysis(project);
 
@@ -97,7 +98,8 @@ function ProjectBody({ project }: { project: ProjectDetail }) {
           <>
             <AnalyzeAction
               project={project}
-              onStart={() => setChoosing(true)}
+              onStart={start.start}
+              isPending={start.isPending}
               hintId="analyze-hint"
             />
             <Button type="button" variant="outline" onClick={() => setDeleting(true)}>
@@ -108,6 +110,7 @@ function ProjectBody({ project }: { project: ProjectDetail }) {
         }
       />
 
+      {start.error ? <AnalyzeErrorNotice error={start.error} /> : null}
       {project.status === "invalid" && project.invalidReason ? (
         <Alert variant="destructive">
           <AlertCircleIcon aria-hidden="true" />
@@ -123,15 +126,13 @@ function ProjectBody({ project }: { project: ProjectDetail }) {
         <StaleNotice
           action={
             disconnected || active ? undefined : (
-              <ReanalyzeButton onClick={() => setChoosing(true)} />
+              <ReanalyzeButton onClick={start.start} disabled={start.isPending} />
             )
           }
         />
       ) : null}
 
       <AnalysesHistory project={project} />
-
-      <PlatformPickerDialog projectId={project.id} open={choosing} onOpenChange={setChoosing} />
 
       <DeleteProjectDialog
         project={project}

@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { ExportReviewDialog } from "@/features/flows/components/export-review-dialog";
 import { FLOW_COPY, importNotVerifiedText, usedByText } from "@/features/flows/copy";
 import type { FlowDetail, SetupChecklist } from "@/features/flows/schemas";
+import { PLATFORM_COPY } from "@/features/platforms/platforms";
+import { PLATFORM_LABELS, isLivePlatform } from "@/schemas/platform";
 
 const EMPTY_CHECKLIST: SetupChecklist = { credentials: [], placeholders: [], warnings: [] };
 
@@ -31,10 +33,16 @@ function Group({ id, title, children }: { id: string; title: string; children: R
 export function ExportPanel({
   flow,
 }: {
-  flow: Pick<FlowDetail, "id" | "checklist" | "importVerified" | "n8nVersion" | "explanation" | "readiness" | "setupGuide" | "latestTestRun">;
+  flow: Pick<
+    FlowDetail,
+    "id" | "platform" | "checklist" | "importVerified" | "n8nVersion" | "explanation" | "readiness" | "setupGuide" | "latestTestRun"
+  >;
 }) {
   const checklist = flow.checklist ?? EMPTY_CHECKLIST;
   const [reviewOpen, setReviewOpen] = useState(false);
+  // Phase 5a (OC-27): copy by platform; a platform that is not live (not expected) cannot export.
+  const copy = isLivePlatform(flow.platform) ? PLATFORM_COPY[flow.platform] : null;
+  const label = PLATFORM_LABELS[flow.platform];
 
   return (
     <section
@@ -43,7 +51,7 @@ export function ExportPanel({
     >
       <div className="flex flex-col gap-1">
         <h2 id="export-heading" className="text-lg font-semibold">
-          {FLOW_COPY.exportHeading}
+          {copy?.exportHeading ?? `Export to ${label}`}
         </h2>
         <h3 className="text-sm text-muted-foreground">{FLOW_COPY.exportSubheading}</h3>
       </div>
@@ -108,13 +116,21 @@ export function ExportPanel({
         </div>
       )}
 
-      <div className="flex flex-col gap-2">
-        <Button type="button" size="lg" className="w-full sm:w-fit" onClick={() => setReviewOpen(true)}>
-          {FLOW_COPY.reviewBeforeExport}
-        </Button>
-      </div>
+      {copy === null ? (
+        <p className="text-sm text-muted-foreground" data-notice="export-coming-soon">
+          {`Export for ${label} is coming soon.`}
+        </p>
+      ) : (
+        <>
+          <div className="flex flex-col gap-2">
+            <Button type="button" size="lg" className="w-full sm:w-fit" onClick={() => setReviewOpen(true)}>
+              {FLOW_COPY.reviewBeforeExport}
+            </Button>
+          </div>
 
-      <ExportReviewDialog open={reviewOpen} onOpenChange={setReviewOpen} flow={flow} />
+          <ExportReviewDialog open={reviewOpen} onOpenChange={setReviewOpen} flow={flow} />
+        </>
+      )}
     </section>
   );
 }

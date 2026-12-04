@@ -36,14 +36,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   push.mockReset();
   notFound.mockReset();
-  window.localStorage.clear();
 });
-
-/** Phase 5a: Retry, Re-analyze, and Analyze again open the platform chooser. */
-async function confirmPlatform() {
-  const dialog = await screen.findByRole("dialog");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Analyze for n8n" }));
-}
 
 const baseProject: ProjectDetail = { ...validProject, stale: false, analyses: [] };
 
@@ -218,6 +211,24 @@ describe("AnalysisView: done", () => {
     expect(document.querySelectorAll("[data-recommendation]")).toHaveLength(n);
   });
 
+  it("platform note under the count line, exact copy (Phase 5a)", async () => {
+    serve(doneAnalysis);
+    view(doneAnalysis);
+    const note = await screen.findByTestId("platform-note");
+    expect(note.textContent).toBe(
+      "Each recommendation shows the platforms that can build it. You choose one when you generate. Make, Activepieces, and Zapier are coming soon.",
+    );
+    // Directly under the count line.
+    expect(screen.getByTestId("recommendations-count").nextElementSibling).toBe(note);
+  });
+
+  it("platform note: none when there are no recommendations", async () => {
+    serve(doneAnalysis, { recommendations: [] });
+    view(doneAnalysis);
+    expect(await screen.findByText("No automations found")).toBeInTheDocument();
+    expect(screen.queryByTestId("platform-note")).not.toBeInTheDocument();
+  });
+
   it("count line: 0 recommendations shows only the empty state", async () => {
     serve(doneAnalysis, { recommendations: [] });
     view(doneAnalysis);
@@ -274,7 +285,6 @@ describe("AnalysisView: done", () => {
     view(doneAnalysis);
     expect(await screen.findByText(COPY.stale)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Re-analyze" }));
-    await confirmPlatform();
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith(`/projects/${fixtureProjectId}/analysis/${doneAnalysis.id}`),
     );
@@ -286,7 +296,6 @@ describe("AnalysisView: done", () => {
     });
     view(doneAnalysis);
     fireEvent.click(await screen.findByRole("button", { name: "Analyze again" }));
-    await confirmPlatform();
     expect(
       await screen.findByText("Daily limit reached (10 analyses per day). It resets at 00:00 UTC."),
     ).toBeInTheDocument();
@@ -325,7 +334,6 @@ describe("AnalysisView: failed", () => {
     expect(screen.queryByText(/recommendations? found/)).not.toBeInTheDocument();
     expect(container.textContent ?? "").not.toMatch(/openrouter|anthropic|claude|openai|gpt/i);
     fireEvent.click(screen.getByRole("button", { name: "Retry analysis" }));
-    await confirmPlatform();
     await waitFor(() => expect(push).toHaveBeenCalled());
   });
 
@@ -344,7 +352,6 @@ describe("AnalysisView: failed", () => {
     view(internalFailedAnalysis);
     expect(await screen.findByText("Something went wrong during analysis. Try again.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry analysis" }));
-    await confirmPlatform();
     await waitFor(() => expect(push).toHaveBeenCalled());
   });
 
@@ -365,25 +372,27 @@ describe("AnalysisView: failed", () => {
       await screen.findByText("This analysis stopped making progress and was cancelled. Try again."),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry analysis" }));
-    await confirmPlatform();
     await waitFor(() => expect(push).toHaveBeenCalled());
   });
 
-  it("Retry opens the chooser with this analysis's platform preselected; posts { platform } once (Phase 5a)", async () => {
-    window.localStorage.setItem(`fm:platform:${fixtureProjectId}`, "make");
-    const fetchMock = serve(internalFailedAnalysis);
-    view(internalFailedAnalysis);
-    fireEvent.click(await screen.findByRole("button", { name: "Retry analysis" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("radio", { name: /^n8n/ })).toHaveAttribute("aria-checked", "true");
-    const posts = () =>
-      fetchMock.mock.calls.filter(([u, init]) => String(u).endsWith("/analyze") && init?.method === "POST");
-    expect(posts()).toHaveLength(0);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Analyze for n8n" }));
-    await waitFor(() => expect(push).toHaveBeenCalled());
-    expect(posts()).toHaveLength(1);
-    expect(posts()[0]![1]?.body).toBe('{"platform":"n8n"}');
-    expect(window.localStorage.getItem(`fm:platform:${fixtureProjectId}`)).toBe("n8n");
+  it("Retry posts exactly once with no body, opens no dialog, and never touches fm:platform:* (Phase 5a, OC-26)", async () => {
+    const getItem = vi.spyOn(window.localStorage, "getItem");
+    const setItem = vi.spyOn(window.localStorage, "setItem");
+    try {
+      const fetchMock = serve(internalFailedAnalysis);
+      view(internalFailedAnalysis);
+      fireEvent.click(await screen.findByRole("button", { name: "Retry analysis" }));
+      await waitFor(() => expect(push).toHaveBeenCalled());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      const posts = fetchMock.mock.calls.filter(([u, init]) => String(u).endsWith("/analyze") && init?.method === "POST");
+      expect(posts).toHaveLength(1);
+      expect(posts[0]![1]?.body).toBeUndefined();
+      const touched = [...getItem.mock.calls, ...setItem.mock.calls].filter(([k]) => String(k).startsWith("fm:platform:"));
+      expect(touched).toHaveLength(0);
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
   });
 
   it("INTERNAL before detect: no results block", async () => {
