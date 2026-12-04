@@ -911,3 +911,49 @@ Scope: commit `8fd3178` (`git diff HEAD~1..HEAD -- src tests`), against the Phas
 
 ### Result
 S4-1, S4-2, S4-3, and S4-4 are all resolved. New: high 0, medium 0, low 1 (S4R-1). Phase 4 release is **not blocked** on security.
+
+## Phase 4b security review (2026-12-04, security-reviewer)
+
+Scope: `ab48012` (simple-icons 16.38.0), `d68e7d0` (n8n-style canvas, service logos, replay timeline, state machine, hook), `8b83f43` (replay on the canvas and in the Test tab).
+
+### Checks passed (evidence)
+- **New dependency.**
+  - `simple-icons` is pinned exactly to `16.38.0` in `package.json` and in the lockfile, with an integrity hash. It was published 2026-11-15 and added 2026-12-04 (19 days, so at least 2 weeks old). The licence is CC0-1.0.
+  - It has no `preinstall`, `install`, or `postinstall` script, and the lockfile has no `hasInstallScript`. Its `prepare` only runs for git installs.
+  - `sideEffects: false`.
+  - `src/features/flows/service-logo.ts:1-12` uses only static named imports (9 icons). There is no dynamic `import()` and no lookup by a user-supplied slug.
+  - The current `.next` build contains exactly 9 `slug:` entries, so tree-shaking works.
+- **SVG logos come from static data only.**
+  - `components/service-logo.tsx` renders our own `<svg>` with `<path d={icon.path}>` taken from the static `SERVICE_LOGO` map.
+  - `serviceLogo()` uses `Object.hasOwn`, so prototype keys such as `__proto__` cannot be used. Unknown types return `null`, which falls back to the lucide icon.
+  - No flow, repo, or model text reaches any SVG attribute. `data-service-logo` is the static slug.
+  - `dangerouslySetInnerHTML` and `innerHTML` appear nowhere in `src/features`, `src/components`, or `src/app`.
+- **Replay text is plain text.**
+  - The following are all React text children:
+    - node labels (`n8n-node.tsx:118`);
+    - output labels (`:167-173`, where `title={label}` is an escaped attribute);
+    - previews (`step-details.tsx:85`, `<pre>{preview.text}</pre>`);
+    - would-send fields (`:105-106`);
+    - problems (`:131`);
+    - case options (`test-replay.tsx:188-196`).
+  - Inline styles use only numbers or constants. `replay-edge.tsx` puts `offsetPath: path("${path}")` into a CSS string, but `getSmoothStepPath` builds that path from numeric coordinates only, so no flow text can enter it.
+- **No new network calls.** The diff adds no `fetch`, XHR, WebSocket, `sendBeacon`, or URL loads. `src/features/flows/fixtures.ts` is imported by tests only.
+- **Timers are cleaned up.**
+  - `use-replay.ts:66-72` runs one `setTimeout` per phase, cleared in the effect cleanup on every change and on unmount. The longest phase is 600 ms, and no timer runs under reduced motion or in `done`.
+  - The `visibilitychange` listener is removed on unmount, and the replay pauses when the page is hidden.
+  - `flow-canvas.tsx` adds no timers (it uses `setCenter` with a duration).
+  - Timeline building (`timeline.ts`) is pure and bounded by the schema caps (at most 200 nodes and 400 edges).
+- **localStorage is unchanged.** The only users are still `setup-progress.ts` and `app-shell.tsx`, and the diff adds no storage.
+- **Tests and audit.**
+  - `npx vitest run src/features/flows`: 27 files, 441 of 441 tests pass.
+  - `npm audit` reports only the accepted `cross-spawn` critical advisory (D-89).
+  - `.env` is git-ignored. Only `.env.example` is tracked.
+
+### Findings
+- **S4b-1 · low**: `src/schemas/flow.ts:89-92` and `src/features/flows/components/n8n-node.tsx:73,151`. Owner: backend (schema).
+  - **Problem:** `flowNodeViewSchema` does not cap `inputs` or `outputs`, and does not tie `outputLabels` to `outputs`. `N8nNode` runs `Array.from({ length: node.outputs })` to draw handles and labels. The deleted `flow-node-card.tsx` already had this pattern.
+  - **Attack scenario:** a compromised or buggy API response with `outputs: 1e8` would freeze or crash the user's tab. Today this cannot be exploited: the server computes these counts from catalog profiles (Switch is capped at 6 cases plus fallback, so at most 7), and the API is same-origin and RLS-scoped.
+  - **Fix:** add `.max(16)` to `inputs` and `outputs` (matching `flowSpecEdgeSchema` `output`/`input` `.max(16)`) and `.max(16)` to `outputLabels`, which also stops a crafted response from exhausting the client's memory.
+
+### Result
+High 0, medium 0, low 1 (S4b-1). Phase 4b release is **not blocked** on security.

@@ -203,3 +203,14 @@ describe("flow DTO schemas (contract section 6)", () => {
     expect(isJsonValue({ deep })).toBe(false);
   });
 });
+
+describe("flowNodeViewSchema caps (S4b-1)", () => {
+  it("rejects more than 16 inputs, outputs or output labels", async () => {
+    const { flowNodeViewSchema } = await import("@/schemas/flow");
+    const shape = flowNodeViewSchema.shape;
+    expect(shape.inputs.safeParse(16).success).toBe(true);
+    expect(shape.inputs.safeParse(17).success).toBe(false);
+    expect(shape.outputs.safeParse(17).success).toBe(false);
+    expect(shape.outputLabels.safeParse(Array.from({ length: 17 }, () => "")).success).toBe(false);
+  });
+});

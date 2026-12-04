@@ -86,10 +86,11 @@ export const flowNodeViewSchema = z.object({
   sourceFiles: z.array(z.string()),
   notes: z.string().nullable(),
   position: z.object({ x: z.number(), y: z.number() }),
-  inputs: z.number().int().nonnegative(),
-  outputs: z.number().int().nonnegative(),
+  /** Capped at 16 (S4b-1): the canvas draws one handle per input/output. */
+  inputs: z.number().int().nonnegative().max(16),
+  outputs: z.number().int().nonnegative().max(16),
   /** length = outputs; "" when unnamed. */
-  outputLabels: z.array(z.string()),
+  outputLabels: z.array(z.string()).max(16),
 });
 export type FlowNodeView = z.infer<typeof flowNodeViewSchema>;
 
