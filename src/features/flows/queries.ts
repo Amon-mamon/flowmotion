@@ -11,6 +11,7 @@ import {
   generateResponseSchema,
   type FlowStatus,
 } from "@/features/flows/schemas";
+import type { PlatformExportFile } from "@/features/platforms/platforms";
 import type { LivePlatformId } from "@/schemas/platform";
 import { testRunResponseSchema } from "@/schemas/test-run";
 
@@ -120,12 +121,17 @@ export function useGenerate() {
   });
 }
 
-const FALLBACK_FILENAME = "flow.n8n.json";
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** File name from `Content-Disposition`; only the slug shape the API promises is accepted. */
-export function exportFilename(contentDisposition: string | null): string {
-  const match = /filename="([a-z0-9-]{1,60}\.n8n\.json)"/.exec(contentDisposition ?? "");
-  return match?.[1] ?? FALLBACK_FILENAME;
+/**
+ * File name from `Content-Disposition`; only the slug shape the API promises,
+ * ending in the platform's extension, is accepted (R5a-8). Anything else gets
+ * the platform's fallback name.
+ */
+export function exportFilename(contentDisposition: string | null, file: PlatformExportFile): string {
+  const pattern = new RegExp(`filename="([a-z0-9-]{1,60}${escapeRegExp(file.extension)})"`);
+  const match = pattern.exec(contentDisposition ?? "");
+  return match?.[1] ?? file.fallback;
 }
 
 function saveBlob(blob: Blob, filename: string) {
@@ -145,7 +151,10 @@ function saveBlob(blob: Blob, filename: string) {
  * `GET /api/flows/:id/export`: on success the body is the n8n JSON file (not
  * the envelope), saved through a blob so an error can be shown inline.
  */
-export async function downloadFlowExport(flowId: string): Promise<{ filename: string }> {
+export async function downloadFlowExport(
+  flowId: string,
+  file: PlatformExportFile,
+): Promise<{ filename: string }> {
   let response: Response;
   try {
     response = await fetch(`/api/flows/${id(flowId)}/export`, {
@@ -172,7 +181,7 @@ export async function downloadFlowExport(flowId: string): Promise<{ filename: st
   }
 
   const blob = await response.blob();
-  const filename = exportFilename(response.headers.get("Content-Disposition"));
+  const filename = exportFilename(response.headers.get("Content-Disposition"), file);
   saveBlob(blob, filename);
   return { filename };
 }

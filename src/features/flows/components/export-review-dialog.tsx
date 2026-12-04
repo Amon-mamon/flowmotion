@@ -26,7 +26,7 @@ import {
 import { downloadFlowExport } from "@/features/flows/queries";
 import type { FlowDetail } from "@/features/flows/schemas";
 import { useSetupProgress } from "@/features/flows/setup-progress";
-import { PLATFORM_COPY } from "@/features/platforms/platforms";
+import { PLATFORM_COPY, type PlatformExportFile } from "@/features/platforms/platforms";
 import { PLATFORM_LABELS, isLivePlatform } from "@/schemas/platform";
 
 /**
@@ -123,7 +123,7 @@ function EffectList({ label, targets }: { label: string; targets: string[] }) {
  */
 function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }) {
   const [confirmed, setConfirmed] = useState(false);
-  const download = useMutation({ mutationFn: () => downloadFlowExport(flow.id) });
+  const download = useMutation({ mutationFn: (file: PlatformExportFile) => downloadFlowExport(flow.id, file) });
   // Phase 5a (OC-27): button and helper by platform; a platform that is not live has no download.
   const copy = isLivePlatform(flow.platform) ? PLATFORM_COPY[flow.platform] : null;
   const errorCode = download.error instanceof ApiError ? download.error.code : null;
@@ -294,7 +294,7 @@ function ReviewBody({ flow, onClose }: { flow: ReviewFlow; onClose: () => void }
           {FLOW_COPY.cancel}
         </Button>
         {copy === null ? null : (
-          <Button type="button" disabled={!confirmed || download.isPending} onClick={() => download.mutate()}>
+          <Button type="button" disabled={!confirmed || download.isPending} onClick={() => download.mutate(copy.exportFile)}>
             <DownloadIcon aria-hidden="true" />
             {download.isPending ? FLOW_COPY.downloadPending : copy.exportButton}
           </Button>

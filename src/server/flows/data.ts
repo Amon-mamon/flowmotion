@@ -14,7 +14,7 @@ import type { Signal } from "@/schemas/analysis";
 import { jobErrorCodeSchema } from "@/schemas/api";
 import { flowStatusSchema, type FlowSummary } from "@/schemas/flow";
 import { flowSpecSchema } from "@/schemas/flowspec";
-import { PLATFORM_IDS, PLATFORM_LABELS, isLivePlatform, platformIdSchema, type LivePlatformId } from "@/schemas/platform";
+import { PLATFORM_IDS, PLATFORM_LABELS, isLivePlatform, platformIdSchema, type LivePlatformId, type PlatformId } from "@/schemas/platform";
 import { automationCategorySchema, type AutomationCategory, type AutomationSize } from "@/schemas/recommendation";
 
 /**
@@ -55,8 +55,12 @@ export type FlowSummaryRow = z.infer<typeof flowSummaryRowSchema>;
 
 export const flowListRowSchema = flowSummaryRowSchema.extend({
   flow_spec: z.unknown().nullable(),
-  /** Phase 5a (D-129): flows.platform; a row with the column default reads "n8n". */
-  platform: platformIdSchema.default("n8n"),
+  /**
+   * Phase 5a (D-129, R5a-1): flows.platform as stored text. `listPlatform`
+   * maps a missing or invalid value to "n8n" (logged by flow id only), so
+   * one bad row never fails the whole list.
+   */
+  platform: z.unknown().optional(),
 });
 export type FlowListRow = z.infer<typeof flowListRowSchema>;
 
@@ -189,6 +193,20 @@ export function summarySize(row: Pick<FlowListRow, "id" | "status" | "flow_spec"
   return flowSize(parsed.data).level;
 }
 
+/**
+ * Contract section 6 (R5a-1): a list row whose stored platform fails
+ * platformIdSchema reads "n8n" and is logged by code (flow id only, never
+ * the stored value); it never fails the list. A missing column (pre-5a row)
+ * reads "n8n" without a log line.
+ */
+export function listPlatform(row: Pick<FlowListRow, "id" | "platform">): PlatformId {
+  if (row.platform === undefined) return "n8n";
+  const parsed = platformIdSchema.safeParse(row.platform);
+  if (parsed.success) return parsed.data;
+  logServerInfo("flows.list", { flowId: row.id, code: "PLATFORM_UNREADABLE" });
+  return "n8n";
+}
+
 /** GET /api/flows: the user's flows, newest first, at most 20. */
 export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> {
   const supabase = await createClient();
@@ -225,15 +243,10 @@ export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> 
       testLevel: row.status === "ready" ? (tags.get(row.id)?.level ?? null) : null,
       // R4-7: like testLevel, only a ready flow reports a verdict.
       testPassed: row.status === "ready" ? (tags.get(row.id)?.passed ?? null) : null,
-      platform: row.platform,
+      platform: listPlatform(row),
     });
   }
   return out;
-}
-
-/** Newer first: created_at desc, then id desc (contract section 6, D-133). */
-function isNewer(a: { at: number; id: string }, b: { at: number; id: string }): boolean {
-  return a.at !== b.at ? a.at > b.at : a.id > b.id;
 }
 
 /**
@@ -270,22 +283,23 @@ export async function newestFlowsByRecommendation(
       }),
     )
     .parse(data ?? []);
-  type Candidate = { at: number; id: string; status: (typeof rows)[number]["status"] };
+  type Candidate = { id: string; status: (typeof rows)[number]["status"] };
   const newest = new Map<string, Candidate>();
   const perPlatform = new Map<string, Map<LivePlatformId, Candidate>>();
   for (const row of rows) {
-    // Rows arrive newest first; the explicit compare keeps it right regardless of order.
-    const candidate: Candidate = { at: Date.parse(row.created_at), id: row.id, status: row.status };
-    const current = newest.get(row.recommendation_id);
-    if (current === undefined || isNewer(candidate, current)) newest.set(row.recommendation_id, candidate);
+    // R5a-3: rows arrive in the database order (created_at desc, id desc,
+    // microsecond precision), so the FIRST row seen per recommendation and
+    // per (recommendation, platform) is the newest. No JS re-compare: a
+    // millisecond Date.parse could override the microsecond DB order.
+    const candidate: Candidate = { id: row.id, status: row.status };
+    if (!newest.has(row.recommendation_id)) newest.set(row.recommendation_id, candidate);
     const platform = platformIdSchema.safeParse(row.platform);
     if (!platform.success || !isLivePlatform(platform.data)) {
       logServerInfo("flows.platform_skipped", { flowId: row.id, known: platform.success });
       continue;
     }
     const byPlatform = perPlatform.get(row.recommendation_id) ?? new Map<LivePlatformId, Candidate>();
-    const best = byPlatform.get(platform.data);
-    if (best === undefined || isNewer(candidate, best)) byPlatform.set(platform.data, candidate);
+    if (!byPlatform.has(platform.data)) byPlatform.set(platform.data, candidate);
     perPlatform.set(row.recommendation_id, byPlatform);
   }
   for (const [recommendationId, top] of newest) {

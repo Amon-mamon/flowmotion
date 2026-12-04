@@ -26,7 +26,7 @@ export function loadDraft(name: string): FlowSpecDraft {
 }
 
 export function loadSpec(name: string): FlowSpec {
-  const result = checkFlowSpec(loadDraft(name));
+  const result = checkFlowSpec(loadDraft(name), null);
   if (!result.ok) throw new Error(`Conformance spec ${name} fails ${JSON.stringify(result.errors)}`);
   return result.spec;
 }

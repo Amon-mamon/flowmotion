@@ -101,7 +101,7 @@ describe("n8n prompts equal the pre-5a goldens", () => {
     expect(built.prompt).toBe(golden("n8n-generation.prompt.txt"));
     const first = buildGenerationPrompt({ ...GOLDEN_GENERATION_INPUT, services: [], feedback: [], platform: n8n }, GOLDEN_TAG);
     expect(first.prompt).toBe(golden("n8n-generation-first.prompt.txt"));
-    expect(staticPromptPart(n8n)).toBe(staticPromptPart());
+    expect(built.prompt.startsWith(staticPromptPart(n8n))).toBe(true);
   });
 });
 

@@ -61,7 +61,7 @@ function exportRule(workflow: unknown): string | null {
 }
 
 function specRules(draft: FlowSpecDraft): FlowSpecRule[] {
-  const result = checkFlowSpec(draft);
+  const result = checkFlowSpec(draft, null);
   return result.ok ? [] : result.errors.map((error) => error.rule);
 }
 
@@ -103,7 +103,7 @@ describe("R3aR-1: deep input never throws; it fails closed", () => {
     const draft = baseDraft();
     draft.nodes[1]!.params = { deep: nested(31) };
     expect(flowSpecDraftSchema.safeParse(draft).success).toBe(true);
-    expect(() => checkFlowSpec(draft)).not.toThrow();
+    expect(() => checkFlowSpec(draft, null)).not.toThrow();
     expect(specRules(draft)).toContain("F9");
   });
 
@@ -111,7 +111,7 @@ describe("R3aR-1: deep input never throws; it fails closed", () => {
     const draft = baseDraft();
     draft.tests!.cases[0]!.trigger.payload = nested(31);
     expect(flowSpecDraftSchema.safeParse(draft).success).toBe(true);
-    expect(() => checkFlowSpec(draft)).not.toThrow();
+    expect(() => checkFlowSpec(draft, null)).not.toThrow();
     expect(specRules(draft)).toEqual(["F9"]);
   });
 

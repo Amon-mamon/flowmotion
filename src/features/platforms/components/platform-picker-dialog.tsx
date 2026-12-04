@@ -77,7 +77,8 @@ export function PlatformPickerDialog({
     setWasOpen(open);
     if (open) setSelected(preselect(projectId, selectable));
   }
-  // A platform that stops being selectable while open (another tab generated it) is unselected.
+  // A platform that stops being selectable while open (another tab generated it) is
+  // unselected; the others stay selectable and nothing is chosen for the user (R5a-7).
   const current = selected !== null && selectable.includes(selected) ? selected : null;
 
   const cardRefs = useRef(new Map<PlatformId, HTMLDivElement>());
@@ -180,7 +181,8 @@ export function PlatformPickerDialog({
           })}
         </div>
 
-        {current === null ? (
+        {/* Only when no platform can be chosen at all, not when nothing is chosen yet (R5a-7). */}
+        {selectable.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="platform-none-selectable">
             {anyAlreadyGenerated ? PLATFORM_UI_COPY.allGenerated : PLATFORM_UI_COPY.noneAvailable}
           </p>

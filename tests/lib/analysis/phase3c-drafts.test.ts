@@ -12,6 +12,7 @@ import {
 import { buildGenerationPrompt, type GenerationRecommendation } from "@/lib/generation/prompt";
 import { toRecommendationDto, type RecommendationRow } from "@/server/db-rows";
 import { AUTOMATION_CATEGORIES, type HowItWorks } from "@/schemas/recommendation";
+import { n8nPlatform } from "@/lib/platforms/n8n";
 
 /** Phase 3c draft rules (contract section 7, D-74; security.md section 4). */
 
@@ -183,7 +184,7 @@ describe("generation prompt carries category and how_it_works when not null", ()
     source_files: [],
   };
   const block = (value: GenerationRecommendation) => {
-    const { prompt } = buildGenerationPrompt({ recommendation: value, signals: [], snippets: [], feedback: [] });
+    const { prompt } = buildGenerationPrompt({ recommendation: value, signals: [], snippets: [], feedback: [], platform: n8nPlatform });
     const match = /<recommendation>\n([\s\S]*?)\n<\/recommendation>/.exec(prompt);
     return JSON.parse(match?.[1] ?? "{}") as Record<string, unknown>;
   };

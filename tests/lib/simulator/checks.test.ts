@@ -54,7 +54,7 @@ describe("BUG-1 and check S1", () => {
       ownerNodes({ start: "$json.start_date", tomorrow: "$json.tomorrow_date", status: "$json.status", name: "$json.full_name" }),
       OWNER_EDGES,
     );
-    expect(checkFlowSpec(flow).ok).toBe(false); // F13 refuses it statically
+    expect(checkFlowSpec(flow, null).ok).toBe(false); // F13 refuses it statically
     const run = runFlow(flow);
     const step = stepOf(run, "starts_tomorrow");
     expect(step.status).toBe("failed");

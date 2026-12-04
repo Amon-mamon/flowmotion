@@ -14,7 +14,6 @@ import { ReadinessBadge } from "@/features/automation/components/readiness-badge
 import { SizeBadge } from "@/features/automation/components/size-badge";
 import { readinessLine } from "@/features/automation/services";
 import { ExportPanel } from "@/features/flows/components/export-panel";
-import { DEFAULT_PLATFORM_STYLE, type PlatformStyle } from "@/features/flows/canvas-style";
 import { FlowCanvas } from "@/features/flows/components/flow-canvas";
 import { FlowExplanationPanel } from "@/features/flows/components/flow-explanation-panel";
 import {
@@ -34,15 +33,10 @@ import type { FlowDetail } from "@/features/flows/schemas";
 import { useSetupProgress } from "@/features/flows/setup-progress";
 import { headerLevelSentence } from "@/features/flows/test-run-format";
 import { PlatformTag } from "@/features/platforms/components/platform-tag";
-import { PLATFORM_COPY } from "@/features/platforms/platforms";
-import { isLivePlatform, type PlatformId } from "@/schemas/platform";
+import { canvasStyleFor } from "@/features/platforms/platforms";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
 
 type Props = { flowId: string; pollIntervalMs?: number };
-
-/** Canvas style by platform (Phase 5a, OC-27); a platform that is not live keeps the default style. */
-const canvasStyleFor = (platform: PlatformId): PlatformStyle =>
-  isLivePlatform(platform) ? PLATFORM_COPY[platform].canvasStyle : DEFAULT_PLATFORM_STYLE;
 
 const linkClass = "inline-flex w-fit items-center gap-1 text-sm text-primary underline-offset-4 hover:underline";
 

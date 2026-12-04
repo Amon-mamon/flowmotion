@@ -64,7 +64,7 @@ function exportRule(workflow: unknown): string | null {
 }
 
 function specRules(draft: FlowSpecDraft): FlowSpecRule[] {
-  const result = checkFlowSpec(draft);
+  const result = checkFlowSpec(draft, null);
   return result.ok ? [] : result.errors.map((error) => error.rule);
 }
 

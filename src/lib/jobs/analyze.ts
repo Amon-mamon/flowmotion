@@ -334,8 +334,8 @@ export type AiFailureReason = ModelFailureReason | "empty_content" | "invalid_ou
 /** `ai`: one model call, usage_events row per response, drafts parsed with Zod. */
 export async function stepAi(ctx: StepContext): Promise<StepOutcome> {
   const { deps, state } = ctx;
-  // Phase 5a re-scope (2026-12-04): analysis is platform-neutral for now; the
-  // prompt and drafts use the n8n registry entry (byte-identical to pre-5a).
+  // D-127: the analysis is platform-neutral; it uses the full step vocabulary
+  // (the n8n registry entry), so the prompt is byte-identical to pre-5a.
   const platform = getPlatform("n8n");
   if (deps.model === null || !state.aiEnabled) {
     return { kind: "next", step: "persist", state: { ...state, snippets: [], aiSkipped: true } };

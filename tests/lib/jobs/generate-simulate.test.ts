@@ -30,6 +30,7 @@ import { flowSpecDraftSchema, flowSpecSchema } from "@/schemas/flowspec";
 import { testRunSchema, testSpecSchema } from "@/schemas/test-run";
 
 import { FakeClock, FakeGitHub, FakeWorkerDb, sha } from "./fakes";
+import { n8nPlatform } from "@/lib/platforms/n8n";
 
 type Paths = { status: string; name: string };
 
@@ -183,7 +184,7 @@ describe("generation job: simulate step (Phase 4)", () => {
 
   it("finalDraft never sends the job back to ai", async () => {
     const { db, deps, clock } = setup([]);
-    const checked = checkFlowSpec(flowSpecDraftSchema.parse(JSON.parse(S1_DRAFT)));
+    const checked = checkFlowSpec(flowSpecDraftSchema.parse(JSON.parse(S1_DRAFT)), null);
     if (!checked.ok) throw new Error("fixture must pass");
     db.job.step = "ai";
     db.job.state = { modelCalls: 3, bestValid: checked.spec };
@@ -339,7 +340,7 @@ describe("generation job: simulate step (Phase 4)", () => {
     await drain(deps, db, clock);
     expect(db.flow.status).toBe("ready");
     expect(model.calls).toHaveLength(1); // the draft with tests is accepted, not refused
-    const parsed = parseFlowSpecDraft(withTests, []);
+    const parsed = parseFlowSpecDraft(withTests, [], n8nPlatform);
     expect(parsed.ok && !("tests" in parsed.spec)).toBe(true);
     expect(db.flow.flow_spec).not.toHaveProperty("tests");
     const built = buildGenerationPrompt({
@@ -357,6 +358,7 @@ describe("generation job: simulate step (Phase 4)", () => {
       signals: [],
       snippets: [],
       feedback: [],
+      platform: n8nPlatform,
     });
     const text = `${built.system}\n${built.prompt}`;
     expect(text).not.toContain('"tests"');

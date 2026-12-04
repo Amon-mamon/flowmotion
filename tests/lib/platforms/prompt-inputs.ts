@@ -1,6 +1,7 @@
 import type { PromptFile } from "@/lib/analysis/prompt";
 import type { GenerationPromptInput } from "@/lib/generation/prompt";
 import type { Signal } from "@/schemas/analysis";
+import { n8nPlatform } from "@/lib/platforms/n8n";
 
 /**
  * Phase 5a (D-120): fixed inputs for the n8n prompt goldens. The goldens in
@@ -25,6 +26,7 @@ export const GOLDEN_FILES: PromptFile[] = [
 ];
 
 export const GOLDEN_GENERATION_INPUT: GenerationPromptInput = {
+  platform: n8nPlatform,
   recommendation: {
     title: "Order alerts",
     description: "Emails the team when a paid order arrives.",

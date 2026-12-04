@@ -1,3 +1,4 @@
+import { DEFAULT_PLATFORM_STYLE, type PlatformStyle } from "@/features/flows/canvas-style";
 import {
   PLATFORM_IDS,
   PLATFORM_LABELS,
@@ -29,11 +30,19 @@ export const PLATFORM_CARDS: readonly PlatformCard[] = PLATFORM_IDS.map((id) => 
   live: isLivePlatform(id),
 }));
 
+/** The export file name rule: `<slug><extension>`, else `fallback` (R5a-8). */
+export type PlatformExportFile = {
+  /** Lowercase letters, digits and dots only, starting with a dot. */
+  extension: string;
+  fallback: string;
+};
+
 export type PlatformCopy = {
   exportHeading: string;
   exportButton: string;
   importHelper: string;
-  canvasStyle: "n8n";
+  canvasStyle: PlatformStyle;
+  exportFile: PlatformExportFile;
 };
 
 /** Flow page copy per live platform (design.md; n8n values are today's exact strings). */
@@ -43,8 +52,13 @@ export const PLATFORM_COPY: Readonly<Record<LivePlatformId, PlatformCopy>> = {
     exportButton: "Download n8n JSON",
     importHelper: "In n8n, choose Import from File and select this file. Flow Motion does not run flows for you.",
     canvasStyle: "n8n",
+    exportFile: { extension: ".n8n.json", fallback: "flow.n8n.json" },
   },
 };
+
+/** Canvas style for a flow's platform; a platform that is not live uses the default (R5a-8). */
+export const canvasStyleFor = (platform: PlatformId): PlatformStyle =>
+  isLivePlatform(platform) ? PLATFORM_COPY[platform].canvasStyle : DEFAULT_PLATFORM_STYLE;
 
 /**
  * State of one card in the Generate pop-up (design.md "Platforms (Phase 5a)",

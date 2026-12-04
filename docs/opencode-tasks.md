@@ -375,6 +375,7 @@ Shared between **Claude Code (coordinator)** and **OpenCode (worker)**. OpenCode
 - Files touched: `src/features/flows/components/{flow-view,flow-view.test,export-panel,export-review-dialog,export-review-dialog.test,flow-list,flows-view.test,recent-flows.test}.tsx`, `src/features/flows/fixtures.ts`.
 - Checks: same final run as OC-26 (typecheck, lint, full vitest 0 failures, build all pass). Existing n8n export tests pass unchanged.
 - Questions / notes: (1) The replay canvas lives in `test-replay.tsx`, which is not in the OC-27 file list; it keeps `FlowCanvas`'s default style (`n8n`), identical today, and should take `style` from the platform when a second style exists. (2) The contract says "both" download buttons / helper lines; the code has one of each (in the review dialog), both now read from `PLATFORM_COPY`. (3) For a non-live platform the panel heading reads "Export to <label>" (design.md gives no heading for that case).
+- Follow-up (R5a-8, Claude frontend, 2026-12-05): `src/features/flows/components/test-replay.tsx` was edited outside this list: the replay `FlowCanvas` now gets `style={canvasStyleFor(flow.platform)}` (helper moved to `src/features/platforms/platforms.ts`). Same fix also removed the dead `FLOW_COPY` export keys and made `exportFilename` use `PLATFORM_COPY[platform].exportFile`.
 
 <!--
 Template (the coordinator copies this for each task):

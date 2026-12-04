@@ -15,6 +15,7 @@ import { FEEDBACK_HINTS, previousErrorsBlock, staticPromptPart } from "@/lib/gen
 import { parseFlowSpecDraft } from "@/lib/generation/parse";
 import { nodeProfile } from "@/lib/n8n-catalog/profiles";
 import type { FlowSpecDraft } from "@/schemas/flowspec";
+import { n8nPlatform } from "@/lib/platforms/n8n";
 
 /** The owner's flow: webhook → if → set → emailSend, with the given expressions. */
 function ownerFlow(paths: { start: string; tomorrow: string; status: string; name: string; plate: string }): FlowSpecDraft {
@@ -99,7 +100,7 @@ const BODY_PATHS = {
 };
 
 function errorsOf(draft: FlowSpecDraft): FlowSpecError[] {
-  const result = checkFlowSpec(draft);
+  const result = checkFlowSpec(draft, null);
   return result.ok ? [] : result.errors;
 }
 
@@ -108,7 +109,7 @@ describe("F13: webhook payload paths (BUG-1)", () => {
     const draft = ownerFlow({ ...BODY_PATHS, start: "$json.start_date" });
     expect(errorsOf(draft)).toEqual([{ rule: "F13", nodeKey: "starts_tomorrow" }]);
 
-    const parsed = parseFlowSpecDraft(JSON.stringify(draft), []);
+    const parsed = parseFlowSpecDraft(JSON.stringify(draft), [], n8nPlatform);
     expect(parsed).toMatchObject({ ok: false, reason: "invalid_output", feedback: [{ rule: "F13", node: 2 }] });
     const block = previousErrorsBlock([{ rule: "F13", node: 2 }]);
     expect(block).toContain(`- F13 (node 2): ${FEEDBACK_HINTS.F13}`);
@@ -123,14 +124,14 @@ describe("F13: webhook payload paths (BUG-1)", () => {
   });
 
   it("2. webhook → if with $json.body.start_date passes", () => {
-    expect(checkFlowSpec(ownerFlow(BODY_PATHS)).ok).toBe(true);
+    expect(checkFlowSpec(ownerFlow(BODY_PATHS), null).ok).toBe(true);
   });
 
   it("3. webhook → set → email with $json.<assigned field> still passes (no over-reach after set)", () => {
     const draft = ownerFlow(BODY_PATHS);
     // The email node reads $json.reminder_text, a root field the Set node created.
     expect(draft.nodes[3]?.params.text).toBe("{{ $json.reminder_text }}");
-    expect(checkFlowSpec(draft).ok).toBe(true);
+    expect(checkFlowSpec(draft, null).ok).toBe(true);
   });
 
   it('$node["Webhook"].json.<field> is refused on any downstream node; .json.body.<field> passes', () => {
@@ -143,14 +144,14 @@ describe("F13: webhook payload paths (BUG-1)", () => {
     email.params = { ...email.params, subject: '{{ $node["Webhook"].json.status }}' };
     expect(errorsOf(deep)).toEqual([{ rule: "F13", nodeKey: "email" }]);
     email.params = { ...email.params, subject: '{{ $node["Webhook"].json.body.status }}' };
-    expect(checkFlowSpec(deep).ok).toBe(true);
+    expect(checkFlowSpec(deep, null).ok).toBe(true);
   });
 
   it("every webhook output field is accepted, in dot and bracket form; an index or other head is refused", () => {
     for (const head of ["body", "headers", "params", "query", "webhookUrl", "executionMode"]) {
-      expect(checkFlowSpec(ownerFlow({ ...BODY_PATHS, status: `$json.${head}.x` })).ok).toBe(true);
+      expect(checkFlowSpec(ownerFlow({ ...BODY_PATHS, status: `$json.${head}.x` }), null).ok).toBe(true);
     }
-    expect(checkFlowSpec(ownerFlow({ ...BODY_PATHS, status: '$json["body"]["status"]' })).ok).toBe(true);
+    expect(checkFlowSpec(ownerFlow({ ...BODY_PATHS, status: '$json["body"]["status"]' }), null).ok).toBe(true);
     expect(errorsOf(ownerFlow({ ...BODY_PATHS, status: '$json["status"]' }))).toEqual([
       { rule: "F13", nodeKey: "starts_tomorrow" },
     ]);
@@ -167,7 +168,7 @@ describe("F13: webhook payload paths (BUG-1)", () => {
     // reminder has two incoming edges: from the if node and straight from the webhook.
     const draft = ownerFlow({ ...BODY_PATHS, name: "$json.full_name" });
     draft.edges = [...draft.edges, { from: "hook", to: "reminder" }];
-    const result = checkFlowSpec(draft);
+    const result = checkFlowSpec(draft, null);
     expect(result.ok ? [] : result.errors).toEqual([]);
     // Control: with only the webhook edge the same path is refused.
     const direct = ownerFlow({ ...BODY_PATHS, name: "$json.full_name" });
@@ -183,7 +184,7 @@ describe("F13: webhook payload paths (BUG-1)", () => {
     expect(errorsOf(ownerFlow({ ...BODY_PATHS, start: "$json.Body.x" }))).toEqual([
       { rule: "F13", nodeKey: "starts_tomorrow" },
     ]);
-    expect(checkFlowSpec(ownerFlow({ ...BODY_PATHS, start: "$json.body.x" })).ok).toBe(true);
+    expect(checkFlowSpec(ownerFlow({ ...BODY_PATHS, start: "$json.body.x" }), null).ok).toBe(true);
   });
 
   it("does not apply to non-webhook triggers", () => {
@@ -208,11 +209,11 @@ describe("F13: prompt and explanation", () => {
   it("the webhook profile reference and the F-list say payload fields are $json.body.<field>", () => {
     const sentence = "On the node directly after the webhook, payload fields are $json.body.<field>; never $json.<field>";
     expect(nodeProfile("n8n-nodes-base.webhook")?.promptReference).toContain(sentence);
-    expect(staticPromptPart()).toContain(`F13 ${sentence}`);
+    expect(staticPromptPart(n8nPlatform)).toContain(`F13 ${sentence}`);
   });
 
   it("explain() for the corrected owner flow reads the body paths plainly", () => {
-    const result = checkFlowSpec(ownerFlow(BODY_PATHS));
+    const result = checkFlowSpec(ownerFlow(BODY_PATHS), null);
     if (!result.ok) throw new Error("fixture");
     const explanation = explainFlow(result.spec, compileFlow(result.spec).checklist);
     const text = JSON.stringify(explanation);

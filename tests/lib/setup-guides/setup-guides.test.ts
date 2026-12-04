@@ -229,7 +229,7 @@ describe("buildSetupGuide specifics", () => {
     const index = draft.nodes.findIndex((n) => n.nodeType === "n8n-nodes-base.emailSend");
     if (sales === undefined || index < 0) throw new Error("fixture changed");
     draft.nodes[index] = { ...clone(sales), key: draft.nodes[index]?.key ?? "x", label: "Notify Ops" };
-    const result = checkFlowSpec(draft);
+    const result = checkFlowSpec(draft, null);
     if (!result.ok) throw new Error(JSON.stringify(result.errors));
     const slack = guideFor(result.spec).sections.find((s) => s.id === "credential:slackApi");
     expect(slack?.usedBy).toHaveLength(2);

@@ -163,7 +163,7 @@ async function json(response: Response) {
 }
 
 function readySpec(): FlowSpec {
-  const checked = checkFlowSpec(flowSpecDraftSchema.parse(deriveFlowSpecDraft('<recommendation>\n{"trigger_kind":"webhook"}\n</recommendation>')));
+  const checked = checkFlowSpec(flowSpecDraftSchema.parse(deriveFlowSpecDraft('<recommendation>\n{"trigger_kind":"webhook"}\n</recommendation>')), null);
   if (!checked.ok) throw new Error("fixture spec must pass");
   return checked.spec;
 }
@@ -657,10 +657,22 @@ describe("Phase 5a: platform on the read routes", () => {
     expect(state.selects.find((entry) => entry.table === "flows")?.columns).toContain("platform");
   });
 
-  it("GET /api/flows: a stored platform outside the four ids fails closed (no list)", async () => {
-    state.tables.flows = [flow("f5000000-0000-4000-8000-000000000001", { platform: "x" })];
+  it("GET /api/flows: a stored platform outside the four ids reads n8n, is logged by flow id only, and never fails the list (R5a-1)", async () => {
+    const BAD = "f5000000-0000-4000-8000-000000000001";
+    const GOOD = "f5000000-0000-4000-8000-000000000002";
+    state.tables.flows = [
+      flow(BAD, { platform: "bogus-platform-value", created_at: "2026-11-27T10:00:00+00:00" }),
+      flow(GOOD, { platform: "make", created_at: "2026-11-27T09:00:00+00:00" }),
+    ];
     const response = await listFlows(get("/api/flows"), ctx(""));
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(200);
+    const { flows } = flowsResponseSchema.parse((await json(response)).data);
+    expect(flows.map((item) => [item.id, item.platform])).toEqual([
+      [BAD, "n8n"],
+      [GOOD, "make"],
+    ]);
+    expect(m.logInfo).toHaveBeenCalledWith("flows.list", { flowId: BAD, code: "PLATFORM_UNREADABLE" });
+    expect(JSON.stringify(m.logInfo.mock.calls)).not.toContain("bogus-platform-value");
   });
 
   it("GET /api/projects/:id/recommendations items carry platformSupport (n8n supported) and parse with the schema", async () => {
@@ -916,6 +928,19 @@ describe("GET /api/flows/:id/export", () => {
     expect((await exportFlow(get(`/api/flows/${FLOW_B}/export`), ctx(FLOW_B))).status).toBe(404);
   });
 
+  it.each(["make", "bogus-platform-value"])(
+    "a ready flow whose stored platform is %s → 409 EXPORT_NOT_VALID, logged with rule platform by id only, no audit (R5a-2 c, S5a-1)",
+    async (stored) => {
+      state.tables.flows = [flow(FLOW_READY, { platform: stored })];
+      const response = await exportFlow(get(`/api/flows/${FLOW_READY}/export`), ctx(FLOW_READY));
+      expect(response.status).toBe(409);
+      expect((await json(response)).error?.code).toBe("EXPORT_NOT_VALID");
+      expect(m.logInfo).toHaveBeenCalledWith("flows.export", { flowId: FLOW_READY, code: "EXPORT_NOT_VALID", rule: "platform" });
+      expect(JSON.stringify(m.logInfo.mock.calls)).not.toContain(stored);
+      expect(m.audit).not.toHaveBeenCalled();
+    },
+  );
+
   it("slug rules", () => {
     expect(exportSlug("Team Notification!")).toBe("team-notification");
     expect(exportSlug("  ")).toBe("flow");
@@ -986,6 +1011,17 @@ describe("GET /api/projects/:id/recommendations carries flows per live platform 
     expect(byId.get(REC_4)).toMatchObject({ status: "generated", flowId: E });
     expect(state.order.filter((step) => step === "select:flows")).toHaveLength(1);
     expect(state.selects.find((entry) => entry.table === "flows")?.columns).toContain("platform");
+  });
+
+  it("same millisecond, different microseconds: the database order wins, never a millisecond re-compare (R5a-3)", async () => {
+    // E has the larger id but the OLDER microsecond timestamp; D is newer.
+    state.tables.flows = [
+      flow(E, { recommendation_id: REC_2, status: "failed", created_at: "2026-11-27T10:00:00.123400+00:00" }),
+      flow(D, { recommendation_id: REC_2, status: "ready", created_at: "2026-11-27T10:00:00.123900+00:00" }),
+    ];
+    const byId = await list();
+    expect(byId.get(REC_2)?.flows).toEqual([{ platform: "n8n", flowId: D, status: "ready" }]);
+    expect(byId.get(REC_2)).toMatchObject({ status: "generated", flowId: D });
   });
 
   it("a stored non-live platform or an invalid value is skipped and logged; the list still parses; status/flowId still see it", async () => {
@@ -1090,6 +1126,33 @@ describe("Phase 3c read paths (contract section 11 'Phase 3c' items 7-8)", () =>
     expect(detail).toMatchObject({ status: "ready", nodes: [], edges: [], checklist: null, size: null, explanation: null });
     expect(m.logInfo).toHaveBeenCalledWith("flows.view", { flowId: FLOW_READY, code: "STORED_FLOW_UNREADABLE" });
   });
+
+  it.each([
+    ["make", "make"],
+    ["bogus-platform-value", "n8n"],
+  ])(
+    "a ready flow whose stored platform is %s → treated as STORED_FLOW_UNREADABLE; importVerified false (R5a-2 d)",
+    async (stored, dtoPlatform) => {
+      state.tables.flows = [flow(FLOW_READY, { platform: stored })];
+      const response = await getFlow(get(`/api/flows/${FLOW_READY}`), ctx(FLOW_READY));
+      expect(response.status).toBe(200);
+      const detail = flowDetailSchema.parse((await json(response)).data);
+      expect(detail).toMatchObject({
+        status: "ready",
+        platform: dtoPlatform,
+        nodes: [],
+        edges: [],
+        checklist: null,
+        size: null,
+        explanation: null,
+        readiness: null,
+        setupGuide: null,
+        importVerified: false,
+      });
+      expect(m.logInfo).toHaveBeenCalledWith("flows.view", { flowId: FLOW_READY, code: "STORED_FLOW_UNREADABLE" });
+      expect(JSON.stringify(m.logInfo.mock.calls)).not.toContain("bogus-platform-value");
+    },
+  );
 
   it("an explanation that fails flowExplanationSchema → the unreadable fallback and the log line (D-78)", async () => {
     state.tables.flows = [flow(FLOW_READY)];

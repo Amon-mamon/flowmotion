@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_PLATFORM_STYLE } from "@/features/flows/canvas-style";
 import {
   PLATFORM_CARDS,
   PLATFORM_COPY,
   buildsInPlatforms,
+  canvasStyleFor,
   comingSoonNote,
   platformChoices,
   showGenerateButton,
@@ -59,7 +61,14 @@ describe("PLATFORM_COPY (Phase 5a)", () => {
       exportButton: "Download n8n JSON",
       importHelper: "In n8n, choose Import from File and select this file. Flow Motion does not run flows for you.",
       canvasStyle: "n8n",
+      exportFile: { extension: ".n8n.json", fallback: "flow.n8n.json" },
     });
+  });
+
+  it("canvasStyleFor: a live platform uses its copy's style; others use the default (R5a-8)", () => {
+    expect(canvasStyleFor("n8n")).toBe(PLATFORM_COPY.n8n.canvasStyle);
+    expect(canvasStyleFor("make")).toBe(DEFAULT_PLATFORM_STYLE);
+    expect(canvasStyleFor("zapier")).toBe(DEFAULT_PLATFORM_STYLE);
   });
 
   it("has an entry only for live platforms", () => {

@@ -26,6 +26,7 @@ import {
 import { buildReplayTimeline, type ReplayTimeline } from "@/features/flows/replay/timeline";
 import { useReplay } from "@/features/flows/replay/use-replay";
 import type { FlowDetail } from "@/features/flows/schemas";
+import { canvasStyleFor } from "@/features/platforms/platforms";
 import type { TestCaseResult, TestRun } from "@/schemas/test-run";
 import { cn } from "@/lib/utils";
 
@@ -66,7 +67,7 @@ export function TestReplay({
   run,
   autoplay = false,
 }: {
-  flow: Pick<FlowDetail, "nodes" | "edges">;
+  flow: Pick<FlowDetail, "nodes" | "edges" | "platform">;
   run: TestRun;
   /** Start playing from step 1 (after "Run test" succeeded). */
   autoplay?: boolean;
@@ -112,7 +113,7 @@ function ReplaySection({
   headingId,
   selectId,
 }: {
-  flow: Pick<FlowDetail, "nodes" | "edges">;
+  flow: Pick<FlowDetail, "nodes" | "edges" | "platform">;
   run: TestRun;
   testCase: TestCaseResult;
   timeline: ReplayTimeline;
@@ -252,7 +253,7 @@ function ReplaySection({
       </div>
 
       <div className="mt-4 grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <FlowCanvas flow={flow} replay={replay} />
+        <FlowCanvas flow={flow} replay={replay} style={canvasStyleFor(flow.platform)} />
         <ReplayStepPanel
           flow={flow}
           testCase={testCase}

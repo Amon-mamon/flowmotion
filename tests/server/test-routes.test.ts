@@ -72,6 +72,7 @@ import { GET, POST } from "@/app/api/flows/[id]/test/route";
 function readySpec(): FlowSpec {
   const checked = checkFlowSpec(
     flowSpecDraftSchema.parse(deriveFlowSpecDraft('<recommendation>\n{"trigger_kind":"webhook"}\n</recommendation>')),
+    null,
   );
   if (!checked.ok) throw new Error("fixture spec must pass");
   return checked.spec;
@@ -186,7 +187,7 @@ describe("POST /api/flows/:id/test", () => {
         { from: "fetch", to: "rows" },
         { from: "rows", to: "list" },
       ],
-    });
+    }, null);
     if (!checked.ok) throw new Error("deep fixture must pass");
     const compiled = compileFlow(checked.spec);
     Object.assign(state.tables.flows![0]!, {

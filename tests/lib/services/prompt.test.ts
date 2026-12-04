@@ -10,6 +10,7 @@ import { DETECTED_SERVICES_BLOCK_MAX_CHARS, detectedServicesBlock } from "@/lib/
 import type { Signal } from "@/schemas/analysis";
 
 import { FakeClock, FakeGitHub, FakeWorkerDb } from "../jobs/fakes";
+import { n8nPlatform } from "@/lib/platforms/n8n";
 
 const env = (label: string, filePath = ".env.example"): Signal => ({ kind: "env_var", filePath, line: 1, label });
 const dep = (label: string): Signal => ({ kind: "dependency", filePath: "package.json", line: null, label });
@@ -112,6 +113,7 @@ describe("generation prompt (G4)", () => {
       signals: [],
       services: [{ credential: "SMTP", provider: "postmark" }],
       snippets: [],
+      platform: n8nPlatform,
       feedback: [],
     });
     expect(DETECTED_SERVICES_RULE).toBe(
@@ -122,7 +124,7 @@ describe("generation prompt (G4)", () => {
   });
 
   it("no services → none", () => {
-    const { prompt } = buildGenerationPrompt({ recommendation: REC, signals: [], snippets: [], feedback: [] });
+    const { prompt } = buildGenerationPrompt({ recommendation: REC, signals: [], snippets: [], feedback: [], platform: n8nPlatform });
     expect(blockOf(prompt)).toBe("none");
   });
 });

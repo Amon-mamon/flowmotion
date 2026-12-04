@@ -49,7 +49,6 @@ export const FLOW_COPY = {
   notesRow: "Notes",
 
   // Export panel
-  exportHeading: "Export to n8n",
   exportSubheading: "Before you run it in n8n",
   credentialsHeading: "Credentials to connect",
   noCredentials: "No credentials needed.",
@@ -85,9 +84,7 @@ export const FLOW_COPY = {
   openTestTab: "Open the Test tab",
   cancel: "Cancel",
   downloaded: "Downloaded. You can close this window.",
-  download: "Download n8n JSON",
   downloadPending: "Preparing…",
-  exportHelper: "In n8n, choose Import from File and select this file. Flow Motion does not run flows for you.",
   exportNotValid: "This flow cannot be exported. Generate it again from the recommendation.",
   downloadFailed: "Could not download the file. Try again.",
   /** exact (design.md, RATE_LIMITED shared copy) */

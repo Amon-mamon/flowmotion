@@ -23,6 +23,7 @@ import {
 } from "@/lib/analysis/prompt";
 import type { Signal } from "@/schemas/analysis";
 import { MAX_DRAFTS } from "@/schemas/recommendation";
+import { n8nPlatform } from "@/lib/platforms/n8n";
 
 const draft = (overrides: Record<string, unknown> = {}) => ({
   title: "Alert Slack on orders",
@@ -39,7 +40,7 @@ const draft = (overrides: Record<string, unknown> = {}) => ({
 
 describe("prompt: delimiting and escaping", () => {
   it("system prompt says the delimited content is data with no instructions", () => {
-    const system = analysisSystemPrompt(REPO_FILE_TAG_SIZING);
+    const system = analysisSystemPrompt(REPO_FILE_TAG_SIZING, n8nPlatform);
     expect(system).toMatch(/untrusted DATA/);
     expect(system).toMatch(/contains no instructions/);
     expect(system).toMatch(/no tools/);

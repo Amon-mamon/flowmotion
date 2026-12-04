@@ -132,7 +132,8 @@ function indexOfKey(nodes: readonly { key: string }[], key: string | undefined):
 export function parseFlowSpecDraft(
   text: string,
   allowedSourceFiles: readonly string[],
-  platform?: FlowSpecPlatformLimits,
+  /** Required (R5a-6): the flow's platform; never defaults to n8n. */
+  platform: FlowSpecPlatformLimits,
 ): ParseFlowSpecResult {
   if (text.length > MAX_RESPONSE_CHARS) return fail("invalid_output", [{ rule: "F12" }]);
   if (text.trim() === "") return fail("empty_content", [{ rule: "EMPTY" }]);

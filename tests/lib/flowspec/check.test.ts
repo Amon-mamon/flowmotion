@@ -14,7 +14,7 @@ const R = (n: number, alphabet = "aZ3kQ9xLmP2vW7tR5yB8nC4dF6gH1jK0") =>
 const PLANTED_KEY = "sk-ant-" + "api03-" + R(40);
 
 function rulesOf(draft: FlowSpecDraft): FlowSpecRule[] {
-  const result = checkFlowSpec(draft);
+  const result = checkFlowSpec(draft, null);
   return result.ok ? [] : result.errors.map((error) => error.rule);
 }
 
@@ -65,15 +65,15 @@ function webhookDraft(): FlowSpecDraft {
 
 describe("checkFlowSpec: passing cases", () => {
   it("accepts the base drafts and computes requiredCredentials", () => {
-    const result = checkFlowSpec(baseDraft());
+    const result = checkFlowSpec(baseDraft(), null);
     expect(result).toMatchObject({ ok: true, spec: { requiredCredentials: [] } });
-    const webhook = checkFlowSpec(webhookDraft());
+    const webhook = checkFlowSpec(webhookDraft(), null);
     expect(webhook).toMatchObject({ ok: true, spec: { requiredCredentials: [{ type: "Slack", usedBy: ["notify"] }] } });
   });
 
   it.each(SPEC_NAMES)("conformance spec %s passes every rule", (name) => {
     const draft = loadDraft(name);
-    const result = checkFlowSpec(draft);
+    const result = checkFlowSpec(draft, null);
     expect(result).toMatchObject({ ok: true });
     if (result.ok) {
       expect(flowSpecSchema.safeParse(result.spec).success).toBe(true);
@@ -132,17 +132,17 @@ describe("checkFlowSpec: one failing case per rule", () => {
     expect(rulesOf(draft)).toEqual(["F1"]);
     draft.nodes.pop();
     draft.edges.pop();
-    expect(checkFlowSpec(draft).ok).toBe(true);
+    expect(checkFlowSpec(draft, null).ok).toBe(true);
   });
 
   it("F1: duplicate key, and duplicate label ignoring case", () => {
     const sameKey = baseDraft();
     sameKey.nodes.push({ key: "shape", nodeType: "n8n-nodes-base.noOp", label: "Other", params: {} });
-    expect(checkFlowSpec(sameKey)).toEqual({ ok: false, errors: [{ rule: "F1", nodeKey: "shape" }] });
+    expect(checkFlowSpec(sameKey, null)).toEqual({ ok: false, errors: [{ rule: "F1", nodeKey: "shape" }] });
     const sameLabel = baseDraft();
     sameLabel.nodes.push({ key: "other", nodeType: "n8n-nodes-base.noOp", label: "SHAPE", params: {} });
     sameLabel.edges.push({ from: "shape", to: "other" });
-    expect(checkFlowSpec(sameLabel)).toEqual({ ok: false, errors: [{ rule: "F1", nodeKey: "other" }] });
+    expect(checkFlowSpec(sameLabel, null)).toEqual({ ok: false, errors: [{ rule: "F1", nodeKey: "other" }] });
   });
 
   it("F2: a node type outside the allowlist", () => {
@@ -151,7 +151,7 @@ describe("checkFlowSpec: one failing case per rule", () => {
       // The Zod schema already refuses this; the rule is the second line of defence.
       (draft.nodes[1] as { nodeType: string }).nodeType = type;
       expect(flowSpecDraftSchema.safeParse(draft).success, type).toBe(false);
-      expect(checkFlowSpec(draft), type).toEqual({ ok: false, errors: [{ rule: "F2", nodeKey: "shape" }] });
+      expect(checkFlowSpec(draft, null), type).toEqual({ ok: false, errors: [{ rule: "F2", nodeKey: "shape" }] });
     }
   });
 
@@ -167,7 +167,7 @@ describe("checkFlowSpec: one failing case per rule", () => {
 
     const into = baseDraft();
     into.edges.push({ from: "shape", to: "start" });
-    expect(checkFlowSpec(into)).toMatchObject({ ok: false });
+    expect(checkFlowSpec(into, null)).toMatchObject({ ok: false });
     expect(rulesOf(into)).toContain("F3");
   });
 
@@ -209,7 +209,7 @@ describe("checkFlowSpec: one failing case per rule", () => {
   it("F5: a node that the trigger does not reach", () => {
     const draft = baseDraft();
     draft.nodes.push({ key: "island", nodeType: "n8n-nodes-base.noOp", label: "Island", params: {} });
-    expect(checkFlowSpec(draft)).toEqual({ ok: false, errors: [{ rule: "F5", nodeKey: "island" }] });
+    expect(checkFlowSpec(draft, null)).toEqual({ ok: false, errors: [{ rule: "F5", nodeKey: "island" }] });
   });
 
   it("F6: a cycle that is not a splitInBatches loop", () => {
@@ -232,18 +232,18 @@ describe("checkFlowSpec: one failing case per rule", () => {
   it("F7: params that do not match the node profile", () => {
     const unknownKey = baseDraft();
     unknownKey.nodes[1] = { ...baseDraft().nodes[1]!, params: { fields: [{ name: "a", value: 1 }], keepOtherFields: true, mode: "raw" } };
-    expect(checkFlowSpec(unknownKey)).toEqual({ ok: false, errors: [{ rule: "F7", nodeKey: "shape" }] });
+    expect(checkFlowSpec(unknownKey, null)).toEqual({ ok: false, errors: [{ rule: "F7", nodeKey: "shape" }] });
 
     const literalDestination = webhookDraft();
     literalDestination.nodes[2] = { ...literalDestination.nodes[2]!, params: { channel: "#general", text: "ok" } };
-    expect(checkFlowSpec(literalDestination)).toEqual({ ok: false, errors: [{ rule: "F7", nodeKey: "notify" }] });
+    expect(checkFlowSpec(literalDestination, null)).toEqual({ ok: false, errors: [{ rule: "F7", nodeKey: "notify" }] });
   });
 
   it("F8: a text outside the text and expression rules", () => {
     for (const value of ["={{ $json.a }}", "{{ $json.a.toString() }}", "{{ $env.SECRET }}", "{{ $json.a", "a\tb"]) {
       const draft = baseDraft();
       draft.nodes[1] = { ...draft.nodes[1]!, params: { fields: [{ name: "a", value }], keepOtherFields: true } };
-      expect(checkFlowSpec(draft), value).toEqual({ ok: false, errors: [{ rule: "F8", nodeKey: "shape" }] });
+      expect(checkFlowSpec(draft, null), value).toEqual({ ok: false, errors: [{ rule: "F8", nodeKey: "shape" }] });
     }
   });
 
@@ -251,12 +251,12 @@ describe("checkFlowSpec: one failing case per rule", () => {
     const params = (label: string) => ({ channel: "YOUR_SLACK_CHANNEL", text: `{{ $node["${label}"].json.body.id }}` });
     const upstream = webhookDraft();
     upstream.nodes[2] = { ...upstream.nodes[2]!, params: params("Hook") };
-    expect(checkFlowSpec(upstream).ok).toBe(true);
+    expect(checkFlowSpec(upstream, null).ok).toBe(true);
 
     for (const label of ["Skip", "Nobody", "Notify", "hook"]) {
       const draft = webhookDraft();
       draft.nodes[2] = { ...draft.nodes[2]!, params: params(label) };
-      expect(checkFlowSpec(draft), label).toEqual({ ok: false, errors: [{ rule: "F8", nodeKey: "notify" }] });
+      expect(checkFlowSpec(draft, null), label).toEqual({ ok: false, errors: [{ rule: "F8", nodeKey: "notify" }] });
     }
   });
 
@@ -285,7 +285,7 @@ describe("checkFlowSpec: one failing case per rule", () => {
     });
     draft.edges.push({ from: "shape", to: longKey });
     draft.tests!.cases[0]!.expect.reachedNodes.push(longKey);
-    const result = checkFlowSpec(draft);
+    const result = checkFlowSpec(draft, null);
     expect(result).toMatchObject({ ok: true });
     if (result.ok) {
       const compiled = compileFlow(result.spec);
@@ -303,51 +303,51 @@ describe("checkFlowSpec: one failing case per rule", () => {
 
     const missing = webhookDraft();
     missing.nodes[0] = { ...missing.nodes[0]!, params: { path: "hook", method: "POST", respond: "respondNode" } };
-    expect(checkFlowSpec(missing)).toEqual({ ok: false, errors: [{ rule: "F10", nodeKey: "hook" }] });
+    expect(checkFlowSpec(missing, null)).toEqual({ ok: false, errors: [{ rule: "F10", nodeKey: "hook" }] });
 
     const immediate = webhookDraft();
     immediate.nodes.push(responder);
     immediate.edges.push({ from: "notify", to: "reply" });
-    expect(checkFlowSpec(immediate)).toEqual({ ok: false, errors: [{ rule: "F10", nodeKey: "reply" }] });
+    expect(checkFlowSpec(immediate, null)).toEqual({ ok: false, errors: [{ rule: "F10", nodeKey: "reply" }] });
 
     const manual = baseDraft();
     manual.nodes.push(responder);
     manual.edges.push({ from: "shape", to: "reply" });
-    expect(checkFlowSpec(manual)).toEqual({ ok: false, errors: [{ rule: "F10", nodeKey: "reply" }] });
+    expect(checkFlowSpec(manual, null)).toEqual({ ok: false, errors: [{ rule: "F10", nodeKey: "reply" }] });
 
     const good = webhookDraft();
     good.nodes[0] = { ...good.nodes[0]!, params: { path: "hook", method: "POST", respond: "respondNode" } };
     good.nodes.push(responder);
     good.edges.push({ from: "notify", to: "reply" });
-    expect(checkFlowSpec(good).ok).toBe(true);
+    expect(checkFlowSpec(good, null).ok).toBe(true);
   });
 
   it("F11 is retired in Phase 4 (D-102): tests are optional and never read", () => {
     const none = baseDraft();
     delete none.tests;
-    expect(checkFlowSpec(none).ok).toBe(true);
+    expect(checkFlowSpec(none, null).ok).toBe(true);
 
     // Legacy shapes that F11 used to refuse no longer fail anything.
     const noCases = baseDraft();
     noCases.tests = { cases: [] };
-    expect(checkFlowSpec(noCases).ok).toBe(true);
+    expect(checkFlowSpec(noCases, null).ok).toBe(true);
     const ghost = baseDraft();
     ghost.tests!.cases[0]!.expect.reachedNodes.push("ghost");
     ghost.tests!.cases[0]!.trigger.kind = "webhook";
-    expect(checkFlowSpec(ghost).ok).toBe(true);
+    expect(checkFlowSpec(ghost, null).ok).toBe(true);
   });
 
   it("F12: a serialized FlowSpec over 256 KB", () => {
     const draft = baseDraft();
     draft.tests!.cases[0]!.trigger.payload = { blob: "a".repeat(257 * 1024) };
-    expect(checkFlowSpec(draft)).toEqual({ ok: false, errors: [{ rule: "F12" }] });
+    expect(checkFlowSpec(draft, null)).toEqual({ ok: false, errors: [{ rule: "F12" }] });
   });
 
   it("errors come back sorted by rule and never carry text from the draft", () => {
     const draft = webhookDraft();
     draft.nodes[2] = { ...draft.nodes[2]!, params: { channel: "nope", text: "={{ $env.A }}" } };
     draft.edges.push({ from: "notify", to: "ghost" });
-    const result = checkFlowSpec(draft);
+    const result = checkFlowSpec(draft, null);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       const rules = result.errors.map((error) => error.rule);
@@ -400,11 +400,11 @@ describe("injection (security.md section 9)", () => {
   };
 
   it("={{ $env.SECRET }} fails F8", () => {
-    expect(checkFlowSpec(withText("={{ $env.SECRET }}"))).toEqual({ ok: false, errors: [{ rule: "F8", nodeKey: "notify" }] });
+    expect(checkFlowSpec(withText("={{ $env.SECRET }}"), null)).toEqual({ ok: false, errors: [{ rule: "F8", nodeKey: "notify" }] });
   });
 
   it("{{ $json.a.constructor() }} fails F8", () => {
-    expect(checkFlowSpec(withText("{{ $json.a.constructor() }}"))).toEqual({
+    expect(checkFlowSpec(withText("{{ $json.a.constructor() }}"), null)).toEqual({
       ok: false,
       errors: [{ rule: "F8", nodeKey: "notify" }],
     });
@@ -412,7 +412,7 @@ describe("injection (security.md section 9)", () => {
 
   it("<script> compiles as an inert literal", () => {
     const html = '<script>alert("x")</script><img src=x onerror=alert(1)>';
-    const result = checkFlowSpec(withText(html));
+    const result = checkFlowSpec(withText(html), null);
     expect(result.ok).toBe(true);
     if (result.ok) {
       const node = compileFlow(result.spec).workflow.nodes.find((item) => item.name === "Notify");

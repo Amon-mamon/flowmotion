@@ -174,7 +174,7 @@ describe("restricted test platform (plumbing)", () => {
     expect(capped.ok).toBe(false);
     if (!capped.ok) expect(capped.errors.map((error) => error.rule)).toEqual(["F1"]);
     expect(checkFlowSpec(long, getPlatform("n8n")).ok).toBe(true);
-    expect(checkFlowSpec(long).ok).toBe(true);
+    expect(checkFlowSpec(long, null).ok).toBe(true);
     expect(checkFlowSpec(baseDraft(), restrictedPlatform).ok).toBe(true);
   });
 

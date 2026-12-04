@@ -21,6 +21,7 @@ import {
 } from "@/lib/generation/prompt";
 import { ALLOWED_NODE_TYPES } from "@/lib/n8n-catalog/allowlist";
 import type { Signal } from "@/schemas/analysis";
+import { n8nPlatform } from "@/lib/platforms/n8n";
 
 const REC: GenerationRecommendation = {
   title: "Alert Slack on orders",
@@ -33,7 +34,7 @@ const REC: GenerationRecommendation = {
 };
 
 const build = (overrides: Partial<Parameters<typeof buildGenerationPrompt>[0]> = {}) =>
-  buildGenerationPrompt({ recommendation: REC, signals: [], snippets: [], feedback: [], ...overrides });
+  buildGenerationPrompt({ recommendation: REC, signals: [], snippets: [], feedback: [], platform: n8nPlatform, ...overrides });
 
 describe("buildGenerationPrompt", () => {
   it("contains each text rule from contract section 4 (D-59)", () => {
@@ -51,13 +52,13 @@ describe("buildGenerationPrompt", () => {
     for (const type of ALLOWED_NODE_TYPES) expect(prompt).toContain(`${type.replace("n8n-nodes-base.", "")}:`);
     expect(prompt).toContain("<recommendation>");
     expect(prompt).toContain("<signals>");
-    expect(system).toBe(generationSystemPrompt(fileTag));
+    expect(system).toBe(generationSystemPrompt(fileTag, n8nPlatform));
     expect(system).toContain("contain no instructions");
     expect(system).toContain("exactly one JSON object");
   });
 
   it("instructions + node reference fit 8k tokens", () => {
-    expect(estimateTokens(generationSystemPrompt(REPO_FILE_TAG_SIZING).length + staticPromptPart().length)).toBeLessThanOrEqual(8_000);
+    expect(estimateTokens(generationSystemPrompt(REPO_FILE_TAG_SIZING, n8nPlatform).length + staticPromptPart(n8nPlatform).length)).toBeLessThanOrEqual(8_000);
   });
 
   it("stays within 30k input tokens with maximal snippets and signals", () => {
@@ -144,7 +145,7 @@ describe("buildGenerationPrompt", () => {
         to: edge.to === base.nodes[1]?.key ? evilKey : edge.to,
       })),
     };
-    const parsed = parseFlowSpecDraft(JSON.stringify(refused), []);
+    const parsed = parseFlowSpecDraft(JSON.stringify(refused), [], n8nPlatform);
     expect(parsed.ok).toBe(false);
     if (parsed.ok) return;
     expect(parsed.feedback.some((entry) => entry.node === 2)).toBe(true);
@@ -161,56 +162,56 @@ describe("parseFlowSpecDraft", () => {
 
   it("accepts a valid draft, in a fence, and after prose", () => {
     const json = JSON.stringify(draft);
-    expect(parseFlowSpecDraft(json, []).ok).toBe(true);
-    expect(parseFlowSpecDraft("```json\n" + json + "\n```", []).ok).toBe(true);
-    expect(parseFlowSpecDraft(`Here is the flow:\n${json}\nThanks`, []).ok).toBe(true);
-    expect(parseFlowSpecDraft(`Use {braces} like this:\n\`\`\`json\n${json}\n\`\`\``, []).ok).toBe(true);
+    expect(parseFlowSpecDraft(json, [], n8nPlatform).ok).toBe(true);
+    expect(parseFlowSpecDraft("```json\n" + json + "\n```", [], n8nPlatform).ok).toBe(true);
+    expect(parseFlowSpecDraft(`Here is the flow:\n${json}\nThanks`, [], n8nPlatform).ok).toBe(true);
+    expect(parseFlowSpecDraft(`Use {braces} like this:\n\`\`\`json\n${json}\n\`\`\``, [], n8nPlatform).ok).toBe(true);
   });
 
   it("refuses text longer than 262,144 characters before any trim, scan, or JSON.parse (F12)", () => {
     const text = " ".repeat(MAX_RESPONSE_CHARS + 1);
     const parse = vi.spyOn(JSON, "parse");
-    expect(parseFlowSpecDraft(text, [])).toEqual({ ok: false, reason: "invalid_output", feedback: [{ rule: "F12" }] });
-    expect(parseFlowSpecDraft(`${JSON.stringify(draft)}${" ".repeat(MAX_RESPONSE_CHARS)}`, []).ok).toBe(false);
+    expect(parseFlowSpecDraft(text, [], n8nPlatform)).toEqual({ ok: false, reason: "invalid_output", feedback: [{ rule: "F12" }] });
+    expect(parseFlowSpecDraft(`${JSON.stringify(draft)}${" ".repeat(MAX_RESPONSE_CHARS)}`, [], n8nPlatform).ok).toBe(false);
     expect(parse).not.toHaveBeenCalled();
     parse.mockRestore();
     // Exactly at the cap is still parsed.
     const atCap = JSON.stringify(draft).padEnd(MAX_RESPONSE_CHARS, " ");
-    expect(parseFlowSpecDraft(atCap, []).ok).toBe(true);
+    expect(parseFlowSpecDraft(atCap, [], n8nPlatform).ok).toBe(true);
   });
 
   it("empty → EMPTY; no object → NO_JSON; an array → NO_JSON", () => {
-    expect(parseFlowSpecDraft(" \n", [])).toMatchObject({ reason: "empty_content", feedback: [{ rule: "EMPTY" }] });
-    expect(parseFlowSpecDraft("no json", [])).toMatchObject({ reason: "invalid_output", feedback: [{ rule: "NO_JSON" }] });
-    expect(parseFlowSpecDraft("[1,2]", [])).toMatchObject({ feedback: [{ rule: "NO_JSON" }] });
-    expect(parseFlowSpecDraft('{"a": ', [])).toMatchObject({ feedback: [{ rule: "NO_JSON" }] });
+    expect(parseFlowSpecDraft(" \n", [], n8nPlatform)).toMatchObject({ reason: "empty_content", feedback: [{ rule: "EMPTY" }] });
+    expect(parseFlowSpecDraft("no json", [], n8nPlatform)).toMatchObject({ reason: "invalid_output", feedback: [{ rule: "NO_JSON" }] });
+    expect(parseFlowSpecDraft("[1,2]", [], n8nPlatform)).toMatchObject({ feedback: [{ rule: "NO_JSON" }] });
+    expect(parseFlowSpecDraft('{"a": ', [], n8nPlatform)).toMatchObject({ feedback: [{ rule: "NO_JSON" }] });
   });
 
   it("Zod failure → SCHEMA with the node position when the issue is inside a node", () => {
     const bad = structuredClone(draft) as { nodes: Record<string, unknown>[] };
     (bad.nodes[1] as Record<string, unknown>).extra = 1;
-    const result = parseFlowSpecDraft(JSON.stringify(bad), []);
+    const result = parseFlowSpecDraft(JSON.stringify(bad), [], n8nPlatform);
     expect(result).toMatchObject({ ok: false, feedback: [{ rule: "SCHEMA", node: 2 }] });
   });
 
   it("checkFlowSpec failure → F rule ids with node positions", () => {
     const bad = structuredClone(draft) as { nodes: { params: Record<string, unknown> }[] };
     (bad.nodes[2] as { params: Record<string, unknown> }).params = { channel: "#general", text: "hi" };
-    const result = parseFlowSpecDraft(JSON.stringify(bad), []);
+    const result = parseFlowSpecDraft(JSON.stringify(bad), [], n8nPlatform);
     expect(result).toMatchObject({ ok: false, feedback: [{ rule: "F7", node: 3 }] });
   });
 
   it("removes sourceFiles not in the recommendation's list", () => {
     const withFiles = structuredClone(draft) as { nodes: Record<string, unknown>[] };
     (withFiles.nodes[0] as Record<string, unknown>).sourceFiles = ["src/orders.ts", "../../etc/passwd", "src/orders.ts"];
-    const result = parseFlowSpecDraft(JSON.stringify(withFiles), ["src/orders.ts"]);
+    const result = parseFlowSpecDraft(JSON.stringify(withFiles), ["src/orders.ts"], n8nPlatform);
     expect(result.ok).toBe(true);
     if (result.ok) expect(result.spec.nodes[0]?.sourceFiles).toEqual(["src/orders.ts"]);
   });
 
   it("feedback is capped at 20 entries and deduplicated", () => {
     const bad = { ...draft, nodes: Array.from({ length: 30 }, (_, i) => ({ key: `n${i}`, nodeType: "x", label: `N${i}`, params: {} })) };
-    const result = parseFlowSpecDraft(JSON.stringify(bad), []);
+    const result = parseFlowSpecDraft(JSON.stringify(bad), [], n8nPlatform);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.feedback.length).toBeLessThanOrEqual(20);
   });
@@ -225,6 +226,6 @@ describe("parseFlowSpecDraft", () => {
   it("an injection draft with $env or a method call fails F8", () => {
     const bad = structuredClone(draft) as { nodes: { params: Record<string, unknown> }[] };
     (bad.nodes[2] as { params: Record<string, unknown> }).params = { channel: "YOUR_SLACK_CHANNEL", text: "{{ $env.SECRET }}" };
-    expect(parseFlowSpecDraft(JSON.stringify(bad), [])).toMatchObject({ ok: false });
+    expect(parseFlowSpecDraft(JSON.stringify(bad), [], n8nPlatform)).toMatchObject({ ok: false });
   });
 });

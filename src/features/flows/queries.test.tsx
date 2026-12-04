@@ -23,8 +23,11 @@ import {
   useTestRun,
 } from "@/features/flows/queries";
 import { FLOW_STATUSES, type FlowDetail } from "@/features/flows/schemas";
+import { PLATFORM_COPY } from "@/features/platforms/platforms";
 import { testRunSchema } from "@/schemas/test-run";
 import { fail, mockFetch, ok } from "@/features/test-utils/render";
+
+const N8N_FILE = PLATFORM_COPY.n8n.exportFile;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -248,10 +251,24 @@ describe("useGenerate", () => {
 
 describe("downloadFlowExport", () => {
   it("accepts only the promised file name shape", () => {
-    expect(exportFilename('attachment; filename="notify-slack.n8n.json"')).toBe("notify-slack.n8n.json");
-    expect(exportFilename('attachment; filename="../../evil.sh"')).toBe("flow.n8n.json");
-    expect(exportFilename('attachment; filename="<b>x</b>.n8n.json"')).toBe("flow.n8n.json");
-    expect(exportFilename(null)).toBe("flow.n8n.json");
+    expect(exportFilename('attachment; filename="notify-slack.n8n.json"', N8N_FILE)).toBe("notify-slack.n8n.json");
+    expect(exportFilename('attachment; filename="../../evil.sh"', N8N_FILE)).toBe("flow.n8n.json");
+    expect(exportFilename('attachment; filename="<b>x</b>.n8n.json"', N8N_FILE)).toBe("flow.n8n.json");
+    expect(exportFilename('attachment; filename="notify-slack.json"', N8N_FILE)).toBe("flow.n8n.json");
+    expect(exportFilename(null, N8N_FILE)).toBe("flow.n8n.json");
+  });
+
+  it("uses the platform's extension and fallback name, not only n8n's (R5a-8)", () => {
+    const blueprint = { extension: ".blueprint.json", fallback: "scenario.blueprint.json" };
+    expect(exportFilename('attachment; filename="notify-slack.blueprint.json"', blueprint)).toBe(
+      "notify-slack.blueprint.json",
+    );
+    expect(exportFilename('attachment; filename="notify-slack.n8n.json"', blueprint)).toBe("scenario.blueprint.json");
+    // The dots in the extension are literal, not "any character".
+    expect(exportFilename('attachment; filename="notify-slackxblueprintxjson"', blueprint)).toBe(
+      "scenario.blueprint.json",
+    );
+    expect(exportFilename(null, blueprint)).toBe("scenario.blueprint.json");
   });
 
   it("saves the response body as a file", async () => {
@@ -278,7 +295,7 @@ describe("downloadFlowExport", () => {
       }),
     );
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    await expect(downloadFlowExport(readyFlow.id)).resolves.toEqual({ filename: "x.n8n.json" });
+    await expect(downloadFlowExport(readyFlow.id, N8N_FILE)).resolves.toEqual({ filename: "x.n8n.json" });
     expect(click).toHaveBeenCalledTimes(1);
     expect(await blobs[0]!.text()).toBe(body);
     // The temporary link does not stay in the page.
@@ -295,18 +312,18 @@ describe("downloadFlowExport", () => {
           }),
       ),
     );
-    await expect(downloadFlowExport(readyFlow.id)).rejects.toMatchObject({ code: "EXPORT_NOT_VALID", status: 409 });
+    await expect(downloadFlowExport(readyFlow.id, N8N_FILE)).rejects.toMatchObject({ code: "EXPORT_NOT_VALID", status: 409 });
   });
 
   it("maps a non-JSON failure and a network failure", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 502 })));
-    await expect(downloadFlowExport(readyFlow.id)).rejects.toMatchObject({ code: "INTERNAL" });
+    await expect(downloadFlowExport(readyFlow.id, N8N_FILE)).rejects.toMatchObject({ code: "INTERNAL" });
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
         throw new TypeError("offline");
       }),
     );
-    await expect(downloadFlowExport(readyFlow.id)).rejects.toMatchObject({ code: "NETWORK" });
+    await expect(downloadFlowExport(readyFlow.id, N8N_FILE)).rejects.toMatchObject({ code: "NETWORK" });
   });
 });

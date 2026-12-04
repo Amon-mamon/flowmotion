@@ -24,7 +24,7 @@ import { baseDraft, compileSpec, goldenPath, loadSpec, SPEC_NAMES } from "../flo
 const UPDATE = process.env.UPDATE_GOLDENS === "1";
 
 function specOf(draft: FlowSpecDraft): FlowSpec {
-  const result = checkFlowSpec(draft);
+  const result = checkFlowSpec(draft, null);
   if (!result.ok) throw new Error(JSON.stringify(result.errors));
   return result.spec;
 }

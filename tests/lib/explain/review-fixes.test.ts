@@ -33,7 +33,7 @@ function chain(nodes: DraftNode[], triggerKind: "manual" | "webhook" | "schedule
       cases: [{ name: "Runs", trigger: { kind: triggerKind, payload: {} }, mocks: {}, expect: { reachedNodes: [nodes[0]?.key ?? ""] } }],
     },
   } as unknown as FlowSpecDraft;
-  const result = checkFlowSpec(draft);
+  const result = checkFlowSpec(draft, null);
   if (!result.ok) throw new Error(`spec fails: ${JSON.stringify(result.errors)}`);
   return result.spec;
 }

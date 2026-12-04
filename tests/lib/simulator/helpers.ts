@@ -32,7 +32,7 @@ export function spec(nodes: DraftNode[], edges: DraftEdge[]): FlowSpec {
     description: "A flow used by the simulator tests.",
     nodes,
     edges,
-  });
+  }, null);
   if (!result.ok) throw new Error(`FlowSpec fails ${JSON.stringify(result.errors)}`);
   return result.spec;
 }

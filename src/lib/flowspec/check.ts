@@ -95,10 +95,16 @@ export interface FlowSpecPlatformLimits {
 /** The whole catalog and the FlowSpec cap: the n8n platform's limits (pre-5a behaviour). */
 const CATALOG_LIMITS: FlowSpecPlatformLimits = { steps: [], capabilities: { maxSteps: MAX_FLOW_NODES } };
 
-export function checkFlowSpec(draft: FlowSpecDraft, platform?: FlowSpecPlatformLimits): CheckFlowSpecResult {
+/**
+ * `platform` is required (R5a-6): the generation path passes the flow's
+ * platform so F1/F2 apply its limits. `null` is an explicit choice of the
+ * catalog-only check (the n8n vocabulary, pre-5a behaviour) for callers that
+ * re-check a stored spec; never an omitted argument that silently means n8n.
+ */
+export function checkFlowSpec(draft: FlowSpecDraft, platform: FlowSpecPlatformLimits | null): CheckFlowSpecResult {
   const errors: FlowSpecError[] = [];
   const limits = platform ?? CATALOG_LIMITS;
-  const platformSteps: ReadonlySet<string> | null = platform === undefined ? null : new Set(platform.steps);
+  const platformSteps: ReadonlySet<string> | null = platform === null ? null : new Set(platform.steps);
   const maxNodes = Math.min(MAX_FLOW_NODES, limits.capabilities.maxSteps);
   const nodes = draft.nodes;
 
