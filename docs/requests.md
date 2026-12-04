@@ -38,3 +38,6 @@ Status: done
 
 [architect → frontend / opencode] 2026-12-04 Phase 4b (n8n-style canvas and test replay) is scoped in `contract.md` section 11 "Phase 4b" and `design.md` "Canvas (n8n style, Phase 4b)" / "Test replay (Phase 4b)". Tasks OC-21..OC-24 in order (OC-22 may run in parallel with OC-21 on the Claude frontend agent). No backend work (D-114); `src/schemas/` unchanged.
 Status: open
+
+[architect → backend / frontend / opencode] 2026-12-04 Phase 5a (platforms: per-analysis platform picker, platform registry, n8n only live) is scoped in `contract.md` section 11 "Phase 5a" and `design.md` "Platforms (Phase 5a)". Backend: B1 schemas first (mark "Phase 5a schemas" yes), then B2-B8; capture the n8n analysis and generation prompt goldens before refactoring. Frontend: OC-25 after B1, OC-26 after OC-25. No new dependency, env name, route path, or error code. Make / Activepieces / Zapier must not be built or stubbed.
+Status: open

@@ -4,6 +4,8 @@
 
 Flow Motion may only use node types listed here. The catalog exists so exports always match what n8n expects.
 
+**Platforms (Phase 5a, D-121).** These 32 types are also the **FlowSpec step vocabulary** shared by every automation platform (the names keep their `n8n-nodes-base.` prefix; stored specs never change). The n8n platform's step catalog is all 32. A later platform (Make, Activepieces, Zapier; not built) declares the subset it can build in its registry entry (`contract.md` section 11 "Phase 5a" P2) and maps each of those steps to its own modules in its own compiler; it never adds a step type outside this list without an architect change here. Drafts and FlowSpecs are checked against the chosen platform's subset (P3, P4); for n8n that is exactly this list, so nothing below changes.
+
 ## How the catalog is built
 Three layers, each checked against the others by a test (Phase 3a, D-38; `contract.md` section 11):
 1. **This file** (architect): the two type tables below are the human list of allowed nodes, and "FlowSpec parameters" is the contract for what each node may contain.
