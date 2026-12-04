@@ -91,7 +91,7 @@ describe("TestPanel (design.md, Phase 4 Test tab)", () => {
     expect(await screen.findByText("2 of 2 branches tested.")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ.",
+        "Every step passed with sample data in Flow Motion. Last step: add your credentials in n8n and run it once to go live.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Simulated")).toBeInTheDocument();

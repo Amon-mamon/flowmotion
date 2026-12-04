@@ -12,7 +12,7 @@ Goal: show users a flow works before they export it, without calling real servic
 | Live | Works with the user's real services | Not offered. Users test it themselves |
 
 Exports are blocked below Valid. A failing or incomplete test never blocks an export (D-106); it is shown, never hidden. Show the Simulated badge only when earned.
-Required UI wording for Simulated: "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ." Never use "guaranteed" or "works" without that qualifier.
+Required UI wording for Simulated (owner, D-116): "Every step passed with sample data in Flow Motion. Last step: add your credentials in n8n and run it once to go live." Confident and honest: say what was checked (sample data) and give the real-credentials run as a normal next step, never as a doubt. Never use "guaranteed".
 
 ## Static validator (produces Valid)
 1. Workflow shape matches the expected n8n structure (Zod schema). No own key `__proto__`, `constructor`, or `prototype` at any depth (D-49).

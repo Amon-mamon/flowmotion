@@ -46,7 +46,7 @@ describe("flow copy (design.md exact strings)", () => {
       validSentence: "Passed Flow Motion's structure checks. It has not been tested with mock data yet.",
       simulatedBadge: "Simulated",
       simulatedSentence:
-        "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ.",
+        "Every step passed with sample data in Flow Motion. Last step: add your credentials in n8n and run it once to go live.",
       validTestedSentence:
         "Passed Flow Motion's structure checks and its test on mock data. Some branches were not tested.",
       validFoundProblemsSentence:

@@ -15,7 +15,7 @@ export const FLOW_COPY = {
   validSentence: "Passed Flow Motion's structure checks. It has not been tested with mock data yet.",
   /** Phase 4 (D-106, D-108): the header level block follows `latestTestRun`. */
   simulatedBadge: "Simulated",
-  simulatedSentence: "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ.",
+  simulatedSentence: "Every step passed with sample data in Flow Motion. Last step: add your credentials in n8n and run it once to go live.",
   validTestedSentence:
     "Passed Flow Motion's structure checks and its test on mock data. Some branches were not tested.",
   validFoundProblemsSentence: "Passed Flow Motion's structure checks. The last test on mock data found problems.",

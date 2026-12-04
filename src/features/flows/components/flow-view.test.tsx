@@ -1032,7 +1032,7 @@ describe("FlowView: header level block (Phase 4, D-106/D-108)", () => {
     expect(level.getByText("Simulated")).toHaveAttribute("data-level", "simulated");
     expect(
       level.getByText(
-        "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ.",
+        "Every step passed with sample data in Flow Motion. Last step: add your credentials in n8n and run it once to go live.",
       ),
     ).toBeInTheDocument();
     expect(level.getByText("Compatible with n8n 1.74")).toBeInTheDocument();

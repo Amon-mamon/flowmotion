@@ -300,7 +300,7 @@ describe("ExportReviewDialog: Test result (design.md Phase 4, OC-20)", () => {
     expect(result.getByText("Simulated")).toBeInTheDocument();
     expect(
       result.getByText(
-        "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ.",
+        "Every step passed with sample data in Flow Motion. Last step: add your credentials in n8n and run it once to go live.",
       ),
     ).toBeInTheDocument();
     expect(result.queryByRole("button", { name: "Open the Test tab" })).not.toBeInTheDocument();

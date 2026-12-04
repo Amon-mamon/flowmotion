@@ -20,7 +20,7 @@ describe("test-run-format (design.md Phase 4 exact copy)", () => {
       "Passed Flow Motion's structure checks. It has not been tested with mock data yet.",
     );
     expect(headerLevelSentence(simulatedSummary)).toBe(
-      "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ.",
+      "Every step passed with sample data in Flow Motion. Last step: add your credentials in n8n and run it once to go live.",
     );
     expect(headerLevelSentence(partialSummary)).toBe(
       "Passed Flow Motion's structure checks and its test on mock data. Some branches were not tested.",
