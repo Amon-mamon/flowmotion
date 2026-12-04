@@ -6,8 +6,12 @@ import type { FlowDetail, FlowNodeView } from "@/features/flows/schemas";
 
 /** Replay mode data on a node (OC-23): its run state and the click handler (no inspector). */
 export type NodeReplayData = { visual: NodeReplayVisual; onSelect: (nodeKey: string) => void };
-/** Replay mode data on an edge (OC-23): its visual and the pulse time in ms. */
-export type EdgeReplayData = { visual: EdgeVisual; pulseMs: number };
+/**
+ * Replay mode data on an edge (OC-23): its visual, the pulse time in ms, whether
+ * the replay is playing (the pulse dot pauses with it), and a play counter that
+ * restarts the dot each time the replay (and its timer) starts again (R4b-2).
+ */
+export type EdgeReplayData = { visual: EdgeVisual; pulseMs: number; playing: boolean; playRun: number };
 
 /**
  * Canvas nodes are typed by platform style (R1); the tile size comes from
@@ -144,10 +148,14 @@ export function withEdgeReplay(
   edges: readonly FlowCanvasEdge[],
   visuals: ReadonlyMap<string, EdgeVisual>,
   pulseMs: number,
+  playback: { playing: boolean; playRun: number } = { playing: true, playRun: 0 },
 ): FlowCanvasEdge[] {
   return edges.map((edge) => ({
     ...edge,
     type: REPLAY_EDGE_TYPE,
-    data: { ...edge.data, replay: { visual: visuals.get(edge.id) ?? "neutral", pulseMs } },
+    data: {
+      ...edge.data,
+      replay: { visual: visuals.get(edge.id) ?? "neutral", pulseMs, ...playback },
+    },
   }));
 }

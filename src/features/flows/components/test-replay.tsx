@@ -49,7 +49,7 @@ function announcementText(
   started: boolean,
 ): string {
   if (!started) return "";
-  if (state.phase === "done") return replayFinishedAnnouncement(caseSummaryText(testCase));
+  if (state.phase === "done") return replayFinishedAnnouncement(caseSummaryText(testCase, timeline));
   if (state.phase === "running") return "";
   const beat = timeline.beats[state.beat];
   if (beat === undefined) return "";
@@ -141,6 +141,12 @@ function ReplaySection({
     for (const edge of flow.edges) map.set(edge.id, edgeVisual(timeline, state, edge.id));
     return map;
   }, [flow.edges, timeline, state]);
+  // Counts each start of play (button, Replay, autoplay): the pulse dot restarts with the timer (R4b-2).
+  const [play, setPlay] = useState({ playing: state.playing, run: 0 });
+  if (play.playing !== state.playing) {
+    setPlay({ playing: state.playing, run: state.playing ? play.run + 1 : play.run });
+  }
+
   const onSelect = useCallback((nodeKey: string) => dispatch({ type: "select", nodeKey }), [dispatch]);
   const followKey = done || state.selectedKey !== null ? null : (timeline.beats[state.beat]?.nodeKey ?? null);
   const replay: FlowCanvasReplay = useMemo(
@@ -148,10 +154,12 @@ function ReplaySection({
       nodeVisuals,
       edgeVisuals,
       pulseMs: phaseDuration("travel", state.speed) ?? 0,
+      playing: state.playing,
+      playRun: play.run,
       onSelect,
       followKey,
     }),
-    [nodeVisuals, edgeVisuals, state.speed, onSelect, followKey],
+    [nodeVisuals, edgeVisuals, state.speed, state.playing, play.run, onSelect, followKey],
   );
 
   const progress = done ? FLOW_COPY.replayFinished : replayProgressText(state.beat + 1, total);

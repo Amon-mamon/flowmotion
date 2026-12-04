@@ -121,6 +121,36 @@ describe("TestReplay (design.md Test replay, R6)", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("R4b-2: Pause in travel pauses the pulse dot; Play restarts it with the timer", () => {
+    render(<TestReplay flow={replayIfFlow} run={replayIfRun} autoplay />);
+    advance(600 + 400 + 100);
+    const moving = document.querySelector("[data-replay-dot]") as SVGElement | null;
+    expect(moving).not.toBeNull();
+    expect(moving!.style.animationPlayState).toBe("running");
+
+    fireEvent.click(toolbar().getByRole("button", { name: "Pause" }));
+    const paused = document.querySelector("[data-replay-dot]") as SVGElement | null;
+    expect(paused).toHaveAttribute("data-paused", "true");
+    expect(paused!.style.animationPlayState).toBe("paused");
+
+    fireEvent.click(toolbar().getByRole("button", { name: "Play" }));
+    const restarted = document.querySelector("[data-replay-dot]") as SVGElement | null;
+    expect(restarted).not.toBeNull();
+    expect(restarted).not.toBe(paused);
+    expect(restarted!.style.animationPlayState).toBe("running");
+  });
+
+  it("R4b-2: a hidden tab pauses the pulse dot", () => {
+    render(<TestReplay flow={replayIfFlow} run={replayIfRun} autoplay />);
+    advance(600 + 400 + 100);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(document.querySelector("[data-replay-dot]")).toHaveAttribute("data-paused", "true");
+    visibility.mockRestore();
+  });
+
   it("autoplay goes Step 1 of 3 … Finished in exactly the summed durations, announcing each settled step", () => {
     render(<TestReplay flow={replayIfFlow} run={replayIfRun} autoplay />);
     expect(progress()).toBe("Step 1 of 3");

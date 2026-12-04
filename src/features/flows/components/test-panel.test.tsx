@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestPanel } from "@/features/flows/components/test-panel";
+import { useFlow } from "@/features/flows/queries";
 import {
   bugRun,
   internalRun,
@@ -290,5 +291,68 @@ describe("TestPanel (design.md, Phase 4 Test tab)", () => {
     await waitFor(() => expect(screen.getByTestId("replay-progress").textContent).toMatch(/^Step 1 of \d+$/));
     expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
   });
-});
 
+  it("R4b-1: autoplays the new run while the flow-detail refetch is still pending", async () => {
+    let releaseDetail: (() => void) | null = null;
+    let detailCalls = 0;
+    const flowUrl = `/api/flows/${flow.id}`;
+    mockFetch([
+      { match: (url) => url === testUrl, respond: () => ok({ testRun: partialRun }) },
+      { method: "POST", match: (url) => url === testUrl, respond: () => ok({ testRun: simulatedRun }, 201) },
+      {
+        match: (url) => url === flowUrl,
+        respond: () => {
+          detailCalls += 1;
+          if (detailCalls === 1) return ok(flow);
+          // The refetch after "Run test" stays pending until the test releases it.
+          return new Promise((resolve) => {
+            releaseDetail = () => resolve(ok(flow));
+          });
+        },
+      },
+    ]);
+    // The flow page keeps the flow-detail query mounted (FlowView), so the
+    // invalidation in useRunTest waits for a real round trip.
+    function DetailObserver() {
+      const detail = useFlow(flow.id);
+      return <p data-testid="detail-status">{detail.isFetching ? "fetching" : "idle"}</p>;
+    }
+    renderWithQuery(
+      <>
+        <DetailObserver />
+        <TestPanel flow={flow} />
+      </>,
+    );
+    await screen.findByRole("heading", { level: 3, name: "Replay of the test run" });
+    await waitFor(() => expect(screen.getByTestId("detail-status").textContent).toBe("idle"));
+    expect(screen.getByTestId("replay-progress").textContent).toBe("Finished");
+
+    fireEvent.click(screen.getByRole("button", { name: "Run test again" }));
+    await screen.findByText("All 2 test cases passed.");
+    await waitFor(() => expect(detailCalls).toBe(2));
+    expect(screen.getByTestId("detail-status").textContent).toBe("fetching");
+    expect(screen.getByTestId("replay-progress").textContent).toMatch(/^Step 1 of \d+$/);
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+
+    (releaseDetail as (() => void) | null)?.();
+    await waitFor(() => expect(screen.getByTestId("detail-status").textContent).toBe("idle"));
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+  });
+
+  it("does not autoplay when Run test returns the run already shown", async () => {
+    serveTest(simulatedRun, simulatedRun);
+    renderWithQuery(<TestPanel flow={flow} />);
+    await screen.findByRole("heading", { level: 3, name: "Replay of the test run" });
+    fireEvent.click(screen.getByRole("button", { name: "Run test again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run test again" })).not.toBeDisabled());
+    expect(screen.getByTestId("replay-progress").textContent).toBe("Finished");
+    expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
+  });
+
+  it("R4-6: never fetches the test run for a flow that is not ready", async () => {
+    const fetchMock = serveTest(simulatedRun);
+    renderWithQuery(<TestPanel flow={{ ...flow, status: "generating" }} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run test" })).toBeInTheDocument());
+    expect(fetchMock.mock.calls.some(([input]) => String(input) === testUrl)).toBe(false);
+  });
+});

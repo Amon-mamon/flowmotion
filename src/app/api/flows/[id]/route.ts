@@ -29,6 +29,7 @@ export const GET = withApi<{ id: string }>("flows.get", async (_request, context
   // Phase 3d (D-94, D-96): readiness and the setup guide need the analysis's signals (ready flows only).
   const detected = row.status === "ready" ? detectServices(await getAnalysisSignalsForUser(user.id, links.analysisId)) : [];
   // Phase 4 (D-108): one extra select for the newest test run's summary.
-  const latestTestRun = await getLatestTestRunSummary(user.id, row.id);
+  // R4-6: no test-run read while the flow is still generating (polled every 2 s).
+  const latestTestRun = row.status === "ready" ? await getLatestTestRunSummary(user.id, row.id) : null;
   return ok(buildFlowDetail(row, links, detected, latestTestRun));
 });

@@ -123,7 +123,12 @@ describe("FlowCanvas replay mode (OC-23)", () => {
     const { nodes, edges, edgeTypes } = lastProps();
     expect(nodes.find((n) => n.id === "is_paid")!.data.replay?.visual).toEqual({ state: "running", current: true });
     expect(edges.every((edge) => edge.type === "replayEdge")).toBe(true);
-    expect(edges.find((edge) => edge.id === firstEdge.id)!.data?.replay).toEqual({ visual: "pulse", pulseMs: 250 });
+    expect(edges.find((edge) => edge.id === firstEdge.id)!.data?.replay).toEqual({
+      visual: "pulse",
+      pulseMs: 250,
+      playing: true,
+      playRun: 0,
+    });
     expect(edgeTypes).toHaveProperty("replayEdge");
   });
 
@@ -164,6 +169,28 @@ describe("FlowCanvas replay mode (OC-23)", () => {
       zoom: 1.25,
       duration: 0,
     });
+  });
+
+  it("R4b-2: edges carry the playing flag and play counter", () => {
+    stubReducedMotion(false);
+    render(<FlowCanvas flow={readyFlow} replay={replayOf({ playing: false, playRun: 2 })} />);
+    expect(lastProps().edges.find((edge) => edge.id === firstEdge.id)!.data?.replay).toMatchObject({
+      playing: false,
+      playRun: 2,
+    });
+  });
+
+  it("R4b-3: the replay canvas label says Enter shows a step's details", () => {
+    stubReducedMotion(false);
+    const { unmount } = render(<FlowCanvas flow={readyFlow} replay={replayOf()} />);
+    expect((lastProps() as unknown as { "aria-label": string })["aria-label"]).toBe(
+      "Flow diagram. Use Tab to move between nodes and Enter to show a step's details.",
+    );
+    unmount();
+    render(<FlowCanvas flow={readyFlow} />);
+    expect((lastProps() as unknown as { "aria-label": string })["aria-label"]).toBe(
+      "Flow diagram. Use Tab to move between nodes and Enter to open a node.",
+    );
   });
 
   it("without replay the edges stay static smooth-step edges", () => {

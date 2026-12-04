@@ -1,6 +1,7 @@
 "use client";
 
 import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -122,11 +123,23 @@ function runErrorText(error: unknown): string {
 }
 
 export function TestPanel({ flow }: { flow: FlowDetail }) {
-  const test = useTestRun(flow.id);
+  // R4-6: the test run exists only for ready flows (FlowView mounts this panel
+  // only then); never fetch it for a generating or failed flow.
+  const test = useTestRun(flow.id, flow.status === "ready");
   const runTest = useRunTest(flow.id);
   const run = test.data?.testRun ?? null;
   const coverage = run === null ? null : coverageLine(run.coverage);
-  const autoplay = run !== null && runTest.isSuccess && runTest.data.testRun?.id === run.id;
+  // R4b-1: the run shown when the user clicked "Run test" (`{ from }`), or null
+  // before any click. A different run appearing after the click is the one the
+  // click made: `onSuccess` puts it in the cache while the mutation is still
+  // pending (it then awaits the flow and list refetches), so this must not wait
+  // for `isSuccess`. TestReplay reads `autoplay` once, when it mounts.
+  const [clickedFrom, setClickedFrom] = useState<{ from: string | null } | null>(null);
+  const autoplay =
+    run !== null &&
+    clickedFrom !== null &&
+    run.id !== clickedFrom.from &&
+    (runTest.isPending || (runTest.isSuccess && runTest.data.testRun?.id === run.id));
 
   return (
     <div className="flex flex-col gap-4" data-test-panel>
@@ -138,7 +151,10 @@ export function TestPanel({ flow }: { flow: FlowDetail }) {
             type="button"
             className="w-fit"
             disabled={runTest.isPending}
-            onClick={() => runTest.mutate()}
+            onClick={() => {
+              setClickedFrom({ from: run?.id ?? null });
+              runTest.mutate();
+            }}
           >
             {runTest.isPending ? FLOW_COPY.runTestPending : run !== null ? FLOW_COPY.runTestAgain : FLOW_COPY.runTest}
           </Button>

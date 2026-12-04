@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { DEFAULT_PLATFORM_STYLE, type PlatformStyle } from "@/features/flows/canvas-style";
 import { N8nNode } from "@/features/flows/components/n8n-node";
 import { ReplayEdge } from "@/features/flows/components/replay-edge";
+import { FLOW_COPY } from "@/features/flows/copy";
 import {
   REPLAY_EDGE_TYPE,
   toCanvasEdges,
@@ -41,6 +42,10 @@ export type FlowCanvasReplay = {
   nodeVisuals: ReadonlyMap<string, NodeReplayVisual>;
   edgeVisuals: ReadonlyMap<string, EdgeVisual>;
   pulseMs: number;
+  /** False while paused (button or hidden tab): the pulse dot pauses too. Default true. */
+  playing?: boolean;
+  /** Bumped each time the replay starts playing again: the pulse dot restarts with the timer. */
+  playRun?: number;
   onSelect: (nodeKey: string) => void;
   /** Node the canvas keeps in view: centred when its tile is outside the viewport. */
   followKey: string | null;
@@ -79,6 +84,8 @@ export function FlowCanvas({
   const edgeVisuals = replay?.edgeVisuals;
   const onSelect = replay?.onSelect;
   const pulseMs = replay?.pulseMs ?? 0;
+  const playing = replay?.playing ?? true;
+  const playRun = replay?.playRun ?? 0;
   const nodes = useMemo(
     () =>
       nodeVisuals === undefined || onSelect === undefined
@@ -87,8 +94,11 @@ export function FlowCanvas({
     [baseNodes, nodeVisuals, onSelect],
   );
   const edges = useMemo(
-    () => (edgeVisuals === undefined ? baseEdges : withEdgeReplay(baseEdges, edgeVisuals, pulseMs)),
-    [baseEdges, edgeVisuals, pulseMs],
+    () =>
+      edgeVisuals === undefined
+        ? baseEdges
+        : withEdgeReplay(baseEdges, edgeVisuals, pulseMs, { playing, playRun }),
+    [baseEdges, edgeVisuals, pulseMs, playing, playRun],
   );
   const replayMode = replay !== undefined;
   const followKey = replay?.followKey ?? null;
@@ -165,7 +175,7 @@ export function FlowCanvas({
         zoomOnScroll={false}
         zoomOnDoubleClick={false}
         preventScrolling={false}
-        aria-label="Flow diagram. Use Tab to move between nodes and Enter to open a node."
+        aria-label={replayMode ? FLOW_COPY.canvasReplayLabel : FLOW_COPY.canvasLabel}
       >
         <Background variant={BackgroundVariant.Dots} gap={24} size={1.5} />
         <Controls showInteractive={false} position="bottom-left" />

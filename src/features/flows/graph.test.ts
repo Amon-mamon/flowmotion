@@ -98,8 +98,18 @@ describe("replay mode mapping (OC-23)", () => {
     const first = readyEdges[0]!;
     const edges = withEdgeReplay(toCanvasEdges(readyFlow), new Map([[first.id, "pulse" as const]]), 500);
     expect(edges.every((edge) => edge.type === "replayEdge")).toBe(true);
-    expect(edges.find((edge) => edge.id === first.id)!.data?.replay).toEqual({ visual: "pulse", pulseMs: 500 });
+    expect(edges.find((edge) => edge.id === first.id)!.data?.replay).toEqual({
+      visual: "pulse",
+      pulseMs: 500,
+      playing: true,
+      playRun: 0,
+    });
     expect(edges.find((edge) => edge.id !== first.id)!.data?.replay?.visual).toBe("neutral");
+    const paused = withEdgeReplay(toCanvasEdges(readyFlow), new Map([[first.id, "pulse" as const]]), 500, {
+      playing: false,
+      playRun: 3,
+    });
+    expect(paused.find((edge) => edge.id === first.id)!.data?.replay).toMatchObject({ playing: false, playRun: 3 });
     // The static mapping is unchanged.
     expect(toCanvasEdges(readyFlow).every((edge) => edge.type === "smoothstep")).toBe(true);
   });

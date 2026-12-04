@@ -93,7 +93,7 @@ describe("TestCaseCard (design.md, Phase 4 Test tab)", () => {
     render(<TestCaseCard testCase={passedCase} />);
     expand();
     const step = document.querySelector('[data-step-position="3"]') as HTMLElement;
-    const panel = document.getElementById("test-step-3-data") as HTMLElement;
+    const panel = document.getElementById("test-case-case-1-step-3-data") as HTMLElement;
     const toggle = within(step).getByRole("button", { name: "Show data" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(panel).toHaveAttribute("hidden");
@@ -105,6 +105,27 @@ describe("TestCaseCard (design.md, Phase 4 Test tab)", () => {
     expect(within(step).getByText("Output (1 item)")).toBeInTheDocument();
     expect(within(step).getByLabelText("Input preview")).toHaveTextContent('{ "order_id": 1042, "paid": true }');
     expect(within(step).getByRole("button", { name: "Hide data" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("R4-5: Show data ids are unique across cases and each toggle controls its own case", () => {
+    const second: TestCaseResult = { ...failedCase, id: "case-2", name: "Second case" };
+    render(
+      <ol>
+        <TestCaseCard testCase={{ ...failedCase, id: "case-1" }} />
+        <TestCaseCard testCase={second} />
+      </ol>,
+    );
+    const ids = Array.from(document.querySelectorAll("[id]"))
+      .map((element) => element.id)
+      .filter((id) => id.endsWith("-data"));
+    expect(ids.length).toBeGreaterThan(1);
+    expect(new Set(ids).size).toBe(ids.length);
+    const toggles = screen.getAllByRole("button", { name: "Show data" });
+    for (const toggle of toggles) {
+      const controlled = document.getElementById(toggle.getAttribute("aria-controls") ?? "");
+      expect(controlled).not.toBeNull();
+      expect(toggle.closest("[data-test-case]")).toBe(controlled!.closest("[data-test-case]"));
+    }
   });
 
   it("a reached step with no preview kept says so", () => {

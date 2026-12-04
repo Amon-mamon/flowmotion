@@ -34,16 +34,21 @@ import { cn } from "@/lib/utils";
  * starts with the "Steps" list. Every server string is plain text.
  */
 
-/** End summary sentence(s) of a case (design.md "Test replay", finished). */
-export function caseSummaryText(testCase: TestCaseResult): string {
-  const ran = testCase.steps.filter((step) => step.status !== "not_reached");
-  const stopped = testCase.stopped ? testCase.steps.find((step) => step.status === "stopped") : undefined;
+/**
+ * End summary sentence(s) of a case (design.md "Test replay", finished). It
+ * counts the case's steps on the canvas (`timeline.stepOf`), the same set the
+ * progress "Step k of n" and the live region count (R4b-4).
+ */
+export function caseSummaryText(testCase: TestCaseResult, timeline: ReplayTimeline): string {
+  const steps = [...timeline.stepOf.values()];
+  const ran = steps.filter((step) => step.status !== "not_reached");
+  const stopped = testCase.stopped ? steps.find((step) => step.status === "stopped") : undefined;
   return replaySummaryText({
     passed: testCase.passed,
     ran: ran.length,
     failed: ran.filter((step) => step.status === "failed").length,
     stoppedAt: stopped?.label ?? null,
-    notReached: testCase.steps.length - ran.length,
+    notReached: steps.length - ran.length,
   });
 }
 
@@ -180,14 +185,15 @@ export function ReplayStepPanel({
 }) {
   const key = shownNodeKey(timeline, state);
   const total = timeline.beats.length;
-  const steps = [...testCase.steps].sort((a, b) => a.position - b.position);
+  // Canvas steps only, like the progress and the end summary (R4b-4).
+  const steps = [...timeline.stepOf.values()].sort((a, b) => a.position - b.position);
 
   let body: ReactNode;
   if (key === null) {
     body = (
       <div className="flex flex-col gap-2" data-panel-view="finished">
         <h4 className="text-sm font-medium">{FLOW_COPY.replayFinishedHeading}</h4>
-        <p className="text-sm break-words">{caseSummaryText(testCase)}</p>
+        <p className="text-sm break-words">{caseSummaryText(testCase, timeline)}</p>
         <p className="text-xs text-muted-foreground">{FLOW_COPY.replaySelectHint}</p>
       </div>
     );

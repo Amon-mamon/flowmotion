@@ -24,12 +24,13 @@ import { cn } from "@/lib/utils";
  * list live in `step-details.tsx` (shared with the replay side panel).
  */
 
-function StepRow({ step }: { step: TestStepResult }) {
+function StepRow({ caseId, step }: { caseId: string; step: TestStepResult }) {
   const [showData, setShowData] = useState(false);
   const Icon = STEP_STATUS_ICON[step.status];
   const notReached = step.status === "not_reached";
   const isBranch = BRANCH_NODE_TYPES.has(shortNodeType(step.nodeType));
-  const dataId = `test-step-${step.position}-data`;
+  // Unique across cases: every case has steps 1, 2, … (R4-5).
+  const dataId = `test-case-${caseId}-step-${step.position}-data`;
 
   return (
     <li data-step-position={step.position} data-status={step.status} className={cn("flex flex-col gap-1", notReached && "text-muted-foreground")}>
@@ -139,7 +140,7 @@ export function TestCaseCard({ testCase }: { testCase: TestCaseResult }) {
 
         <ol className="flex flex-col gap-4">
           {steps.map((step) => (
-            <StepRow key={step.nodeKey} step={step} />
+            <StepRow key={step.nodeKey} caseId={testCase.id} step={step} />
           ))}
         </ol>
       </div>

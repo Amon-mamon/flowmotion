@@ -196,6 +196,9 @@ export const FLOW_COPY = {
   // Test replay (Phase 4b, design.md "Test replay"; OC-23 node words, OC-24 section)
   runStateWaitingSr: "Waiting",
   runStateRunningSr: "Running",
+  canvasLabel: "Flow diagram. Use Tab to move between nodes and Enter to open a node.",
+  /** Replay mode: Enter selects the step in the side panel, not the inspector (R4b-3). */
+  canvasReplayLabel: "Flow diagram. Use Tab to move between nodes and Enter to show a step's details.",
   replayHeading: "Replay of the test run",
   replayBody:
     "This replays the stored test step by step on the canvas. Each step appears once, in canvas order, with the data it got and what it would do. Nothing is sent, written, or called.",

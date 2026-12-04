@@ -26,7 +26,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderEdge(visual: EdgeVisual | undefined, pulseMs = 500) {
+function renderEdge(
+  visual: EdgeVisual | undefined,
+  pulseMs = 500,
+  playback: { playing: boolean; playRun: number } = { playing: true, playRun: 0 },
+) {
   const props = {
     id: "e1",
     source: "a",
@@ -38,7 +42,7 @@ function renderEdge(visual: EdgeVisual | undefined, pulseMs = 500) {
     sourcePosition: Position.Right,
     targetPosition: Position.Left,
     markerEnd: "url(#arrow)",
-    data: visual === undefined ? {} : { replay: { visual, pulseMs } },
+    data: visual === undefined ? {} : { replay: { visual, pulseMs, ...playback } },
   } as unknown as EdgeProps<FlowCanvasEdge>;
   const { container } = render(
     <svg>
@@ -62,6 +66,53 @@ describe("ReplayEdge (design.md Test replay, edge states)", () => {
     expect(dot).toHaveClass("fm-replay-dot");
     expect((dot as SVGElement).style.animationDuration).toBe("250ms");
     expect(path.getAttribute("d")).toMatch(/^M/);
+  });
+
+  it("R4b-2: the dot pauses with the replay and runs while playing", () => {
+    stubReducedMotion(false);
+    const playing = renderEdge("pulse", 500).dot as SVGElement;
+    expect(playing.style.animationPlayState).toBe("running");
+    expect(playing).not.toHaveAttribute("data-paused");
+    const paused = renderEdge("pulse", 500, { playing: false, playRun: 1 }).dot as SVGElement;
+    expect(paused.style.animationPlayState).toBe("paused");
+    expect(paused).toHaveAttribute("data-paused", "true");
+  });
+
+  it("R4b-2: a new play restarts the dot from the source (new element)", () => {
+    stubReducedMotion(false);
+    const base = {
+      id: "e1",
+      source: "a",
+      target: "b",
+      sourceX: 0,
+      sourceY: 32,
+      targetX: 220,
+      targetY: 32,
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
+    };
+    const propsOf = (playing: boolean, playRun: number) =>
+      ({ ...base, data: { replay: { visual: "pulse", pulseMs: 500, playing, playRun } } }) as unknown as EdgeProps<FlowCanvasEdge>;
+    const { container, rerender } = render(
+      <svg>
+        <ReplayEdge {...propsOf(true, 1)} />
+      </svg>,
+    );
+    const first = container.querySelector("[data-replay-dot]");
+    rerender(
+      <svg>
+        <ReplayEdge {...propsOf(false, 1)} />
+      </svg>,
+    );
+    expect(container.querySelector("[data-replay-dot]")).toBe(first);
+    rerender(
+      <svg>
+        <ReplayEdge {...propsOf(true, 2)} />
+      </svg>,
+    );
+    const restarted = container.querySelector("[data-replay-dot]");
+    expect(restarted).not.toBeNull();
+    expect(restarted).not.toBe(first);
   });
 
   it("never renders the dot under reduced motion", () => {

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { ReplayStepPanel, caseSummaryText, shownNodeKey } from "@/features/flows/components/replay-step-panel";
-import { replayIfFlow, replayIfRun, replayStopRun } from "@/features/flows/fixtures";
+import { replayIfFlow, replayIfRun, replayStopFlow, replayStopRun } from "@/features/flows/fixtures";
 import { initialReplayState, type ReplayState } from "@/features/flows/replay/machine";
 import { buildReplayTimeline } from "@/features/flows/replay/timeline";
 import type { TestCaseResult } from "@/schemas/test-run";
@@ -122,9 +122,38 @@ describe("ReplayStepPanel (design.md Test replay, side panel)", () => {
   });
 
   it("caseSummaryText covers a stopped case", () => {
-    expect(caseSummaryText(replayStopRun.cases[0]!)).toBe(
+    const stopCase = replayStopRun.cases[0]!;
+    expect(caseSummaryText(stopCase, buildReplayTimeline(replayStopFlow, stopCase))).toBe(
       "All 3 steps that ran passed. The flow stopped on purpose at Reject order. 1 step was not reached.",
     );
+  });
+
+  it("R4b-4: the end summary counts only canvas steps, like the progress", () => {
+    const base = replayIfRun.cases[0]!;
+    const lastPosition = Math.max(...base.steps.map((step) => step.position));
+    const offCanvas: TestCaseResult = {
+      ...base,
+      steps: [
+        ...base.steps,
+        { ...base.steps[0]!, nodeKey: "not_on_canvas", label: "Ghost step", position: lastPosition + 1 },
+        {
+          ...base.steps[0]!,
+          nodeKey: "also_not_on_canvas",
+          label: "Ghost 2",
+          status: "not_reached",
+          position: lastPosition + 2,
+        },
+      ],
+    };
+    const offTimeline = buildReplayTimeline(replayIfFlow, offCanvas);
+    expect(caseSummaryText(offCanvas, offTimeline)).toBe(caseSummaryText(base, buildReplayTimeline(replayIfFlow, base)));
+    const ran = [...offTimeline.stepOf.values()].filter((step) => step.status !== "not_reached").length;
+    expect(ran).toBe(offTimeline.beats.length);
+    expect(caseSummaryText(offCanvas, offTimeline)).toContain(`${offTimeline.beats.length} steps that ran`);
+    // The reduced-motion step list shows the same canvas steps.
+    const { panel } = renderPanel({ ...done, reducedMotion: true }, { reducedMotion: true, testCase: offCanvas });
+    expect(panel.queryByText(/Ghost/)).toBeNull();
+    expect(panel.getByText(`All ${offTimeline.beats.length} steps that ran passed. 2 steps were not reached.`)).toBeInTheDocument();
   });
 
   it("a failed step lists its problems", () => {
