@@ -4,6 +4,7 @@ import { buildTestSpec } from "@/lib/simulator";
 import { valueByName } from "@/lib/simulator/sample";
 import { testSpecSchema, type TestSpec } from "@/schemas/test-run";
 
+import { loadSpec, SPEC_NAMES } from "../flow/helpers";
 import { chain, MANUAL, node, runFlow, spec, WEBHOOK } from "./helpers";
 
 /** TestSpec builder (docs/testing.md "Sample data"; contract section 11 "Phase 4" B4, B9 "Builder"). */
@@ -336,5 +337,39 @@ describe("buildTestSpec: cases", () => {
       [{ from: "hook", to: "paid" }, { from: "paid", to: "ok", output: 0 }],
     );
     expect(buildTestSpec(flow, [{ location: "body", name: "total" }])).toEqual(buildTestSpec(flow, [{ location: "body", name: "total" }]));
+  });
+});
+
+describe("buildTestSpec: deep paths degrade, never throw (R4-2)", () => {
+  const deepNodes = (from: string) => ({
+    nodes: [
+      node("deep_fetch", "httpRequest", { method: "GET", baseUrl: "YOUR_APP_URL", path: "/rows" }, "Deep fetch"),
+      node("deep_rows", "splitOut", { field: "items" }, "Deep rows"),
+      node("deep_list", "splitOut", { field: "a.b.c.d.e.f" }, "Deep list"),
+    ],
+    edges: [...chain(from, "deep_fetch", "deep_rows", "deep_list")],
+  });
+
+  it("httpRequest → splitOut items → splitOut a.b.c.d.e.f builds a valid TestSpec and a run", () => {
+    const deep = deepNodes("start");
+    const flow = spec([MANUAL(), ...deep.nodes], deep.edges);
+    const testSpec = buildTestSpec(flow, []);
+    expect(testSpecSchema.safeParse(testSpec).success).toBe(true);
+    expect(buildTestSpec(flow, [])).toEqual(testSpec);
+    const run = runFlow(flow);
+    expect(run.error).not.toBe("internal");
+  });
+
+  it.each(SPEC_NAMES)("%s with a deep-path branch builds a valid TestSpec", (name) => {
+    const base = loadSpec(name);
+    const trigger = base.nodes[0]!.key;
+    const deep = deepNodes(trigger);
+    const flow = spec(
+      [...(base.nodes as Parameters<typeof spec>[0]), ...deep.nodes],
+      [...(base.edges as Parameters<typeof spec>[1]), ...deep.edges],
+    );
+    const testSpec = buildTestSpec(flow, []);
+    expect(testSpecSchema.safeParse(testSpec).success).toBe(true);
+    expect(() => runFlow(flow)).not.toThrow();
   });
 });

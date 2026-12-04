@@ -802,3 +802,67 @@ Scope: `git diff 7792b8f..HEAD -- src tests` (detected services, readiness, setu
 
 ### Result
 High 0, medium 1 (S3d-1), low 1 (S3d-2). The Phase 3d code itself has no high or medium issue. Release is **blocked** only until S3d-1 is resolved, either by recording the owner's acceptance (or pins) for the new `minimatch` and `ws` advisories in `decisions.md`.
+
+## Phase 4 security review (2026-12-04, security-reviewer)
+
+Scope: `git diff 0cd0149..HEAD -- src tests supabase package.json` (test engine, D-102..D-110), against `security.md` sections 4, 5, 9 ("Test engine"), `testing.md`, `contract.md` section 11 "Phase 4".
+
+### Verified
+- **Nothing executes.** `src/lib/simulator/**` contains no `eval`, `Function`, dynamic `import`, `new RegExp`, `fetch`, timers, `Date.now`, or `Math.random`. Every regular expression in the simulator and in `payload-fields.ts` is a constant. The evaluator (`evaluate.ts`) re-reads only texts that `parseTemplate` already accepted, and walks a tiny tree. `readPathValue` uses `Object.hasOwn`, and reserved names are refused by the parser. Object writes (`set`, `renameKeys`, `aggregate`, `splitOut`, `setPath`) use FieldName / FieldPath keys that passed the schema. `tests/lib/simulator/source.test.ts` enforces the token list and the import layers.
+- **No network.** Tier-2 nodes only record an action (`actions.ts`) and return `cloneJson` of the builder's fake rows (`run.ts` `fakeOutput`). The route makes no model or GitHub call.
+- **Sample data is ours.** `sample.ts` holds a fixed value table (`example.com`, `sample-value` for secret-like names). Model input reaches samples only as condition literals of the checked FlowSpec (F9-scanned, at most 100 characters, capped at 200). `extractPayloadFields` keeps FieldName-valid **names** only (at most 50). Its patterns are constant and bounded (destructuring capture at most 500), and the linear-time tests pass.
+- **Redaction and caps.** `buildTestRun` (`result.ts:211`) runs every DTO string through `scan(...).redacted`, then applies the 512 KB cap, then `testRunSchema.parse`. Only `flow.test_redacted { flowId, count }` is logged. The TestSpec is capped at 64 KB, depth 8, and strings at 200 (`testSpecSchema`).
+- **Feedback carries no model text.** `simulationFeedback` (`generate.ts`) emits `S1` / `S3` with 1-based positions only. Hints are fixed (`prompt.ts`). The `flow.simulation_failed` and `generate.fallback` logs hold ids, codes, and counts only. A tampered `state.testSpec` ends the job with `INTERNAL` (persist rebuild plus deep equality).
+- **Routes.** `POST /api/flows/:id/test` runs session, then `requireSameOrigin`, then `test` 10/min, then uuid, then the owner lookup (`NOT_FOUND`), then the ready check, then Zod on the stored spec, checklist, and TestSpec, then the run, then the service-role insert, then `audit flow.test`. `GET` is owner-scoped (RLS client plus a `user_id` filter) at 120/min. `storeTestSpecIfMissing` is filtered by `id`, `user_id`, `status = ready`, and `test_spec is null`. Retention (`src/lib/jobs/test-runs.ts`) selects and deletes by `flow_id` only, past the newest 10. `tests/server/test-routes.test.ts` covers the order, cross-user `NOT_FOUND`, retention per flow, and audit.
+- **Migration / RLS.** `20261204000000_phase4_test_engine.sql` is append-only and guarded, adds checks and an index, and leaves RLS and grants unchanged. `flow_test_runs` keeps owner-only `select` with no client writes (`revoke all` plus `grant select`). `tests/rls/rls.test.ts` includes `flow_test_runs` for cross-user read and write.
+- **DTOs and UI.** `FlowDetail` exposes only the run summary. `test_spec` is read server-side and never returned. The full `TestRun` goes only to the owner. The Test tab, the case card, and the review dialog render run text as React text, with no `dangerouslySetInnerHTML`, no `innerHTML`, and no `href` built from data.
+- **Dependencies.** `npm audit` reports 1 critical, `cross-spawn` (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh), which is the accepted D-89 advisory. No other advisory is reported (the S3d-1 `minimatch` / `ws` items no longer appear). `package.json` and the lockfile are unchanged in this diff. The diff has no secret-shaped strings except two fake test fixtures.
+- Tests run: `tests/server/test-routes.test.ts`, `tests/lib/simulator/**`, `tests/schemas/test-run.test.ts`, `tests/lib/generation/payload-fields.test.ts`. 161/161 pass.
+
+### Findings
+
+- **S4-1 · high** — `src/lib/simulator/test-spec.ts:445` (`buildTestSpec` → `simulate(...)` with **no clock**). This is reached from `src/lib/jobs/generate.ts:449` (`simulate` step), `src/lib/jobs/generate.ts:530` (`persist`, run again), and `src/app/api/flows/[id]/test/route.ts:65` (Phase 3 flows with `test_spec` null). Owner: backend.
+  - **Risk:** the 5 s wall-clock limit (`security.md` 9, `testing.md` "Limits") applies only to the final clocked `simulate`. The builder runs the base case plus up to 11 targeted cases with no time limit at all. Only the 20,000-node-run and 2 MB caps remain, and they do not bound CPU time per run (see S4-2).
+  - **Attack scenario (reproduced):** a user puts a prompt injection in their own repo, so the model emits this valid 40-node FlowSpec, which passes `checkFlowSpec`:
+    - Set "Seed" (one 1,990-character literal), then Set "Big" (3 fields, each 153 × `{{ $json.s }}`, about 0.9 MB, within the 2 MB budget), then Set "Small" (`{a:"x"}`);
+    - 11 fan-out/fan-in "diamonds" of `noOp`s, which double the runs of the last node each level;
+    - an `if` with 5 `contains` conditions whose left side is 76 × `{{ $node["Big"].json.f1 }}`.
+  - **Measured** (scratch test, local Node):
+    - `buildTestSpec` took **39.6 s for one case**;
+    - the clocked `simulate` correctly stopped at 5.0 s with `limit`.
+  - **Impact:** with targeted cases, larger referenced values, and the persist re-run, one generation job can hold the worker CPU for minutes. The loop is synchronous, so the step's 20 s budget and the abort signal cannot interrupt it. The job is re-claimed up to its attempt cap, which stalls the shared queue for all users. On `POST /api/flows/:id/test` for a Phase 3 flow, the same blocks the Next.js event loop. If the request dies before `storeTestSpecIfMissing`, every retry pays the cost again (10/min per user).
+  - **Fix:**
+    - Pass one shared deadline into `buildTestSpec` (for example `buildTestSpec(spec, fields, { clock })`) and thread it into every internal `simulate`. The total for builder plus final run should be at most `MAX_RUN_MS`, and a timeout there should give the base case alone (or `error: "limit"`).
+    - In `persist`, reuse the same bounded path.
+    - Add a test with the diamond plus amplifying-`if` spec asserting that `buildTestSpec` + `simulate` finish in well under 10 s.
+- **S4-2 · medium** — `src/lib/simulator/evaluate.ts:282` (text join), `src/lib/simulator/run.ts:307` (`tick`), `run.ts:383` (byte budget), `run.ts:412` (`checkMissing`). Owner: backend.
+  - **Risk:** no single node run is bounded:
+    - Expression results have no size cap. A 2,000-character `Text` may hold about 76-180 references, each expanding to the full referenced value. `$node["X"].json` lets every later item reuse a large earlier output without paying the 2 MB budget again.
+    - The 2 MB item budget is measured only after a node has built its whole output (`JSON.stringify(outputs)` at `finishRun`).
+    - The deadline is checked only between node runs (`tick`).
+    - `checkMissing` evaluates every text a second time, and `cloneJson` copies per edge.
+  - **Attack scenario:** as in S4-1, with a Set node of 20 fields, each 76 × `{{ $node["Big"].json.f1 }}` (f1 about 1.8 MB). One node run builds about 20 × 137 MB of string, and `JSON.stringify` of it is then attempted. The run is either several seconds of CPU past the 5 s check, or heap exhaustion. Edge Function memory is small, so an OOM kills the isolate: an uncatchable crash that neither `limit` nor `internal` reports, and that repeats on every re-claim.
+  - **Fix:**
+    - Make the evaluator charge every produced text and value to the case's byte budget, or cap one evaluated value (for example 64 KB, then `LimitError`).
+    - Count expression output in `checkMissing` once, for example by evaluating once and reusing the result for both S1 and behaviour.
+    - Check the deadline and the budget inside the per-item loops of `execute` / `behave`, not only in `tick`.
+    - Test: the amplifying Set ends with `error: "limit"` within about 5 s and under a fixed heap growth.
+- **S4-3 · low** — `src/lib/simulator/result.ts:50-58` (`dataPreview`) and `actions.ts` (`cut` to 300) truncate **before** `redactStrings` (`result.ts:211`). Owner: backend.
+  - **Risk:** a secret-shaped value cut at the 1,000- or 300-character boundary may no longer match a scanner pattern, so its visible prefix is stored and shown unredacted.
+  - **Impact:** low today, because every value is fake sample data, a mock, or an F9-scanned literal. The control is defence in depth, but it is weaker than `security.md` ("every string … goes through the secret scanner's redaction first").
+  - **Fix:** scan and redact the full preview or field text, then cut. Alternatively, also redact when the scan of the untruncated text has a finding that overlaps the kept range.
+- **S4-4 · low** — `tests/lib/simulator/source.test.ts:13-14`. Owner: backend.
+  - **Risk:** the forbidden-token list misses `RegExp(` without `new`, `require(`, `performance.now`, and no-argument `new Date()`. It also reads only the top directory, so a future subfolder is unchecked. A later change could add a clock or a data-built pattern without failing the test.
+  - **Fix:** add these tokens (`/\bRegExp\(/`, `require(`, `performance.`, `new Date()`, `globalThis`, `process.`) and walk `src/lib/simulator` recursively.
+
+### Result
+High 1 (S4-1), medium 1 (S4-2), low 2 (S4-3, S4-4). Release is **blocked** until S4-1 and S4-2 are fixed and re-checked (`security.md` section 8). The other Phase 4 controls hold:
+- no code execution and no network;
+- samples built by our code;
+- redaction before storage;
+- owner-scoped, rate-limited, audited, CSRF-checked routes;
+- RLS on `flow_test_runs`;
+- feedback ids and positions only;
+- plain-text UI.
+
+`npm audit` shows only the accepted cross-spawn advisory (D-89).

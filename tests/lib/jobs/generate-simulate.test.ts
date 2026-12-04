@@ -213,6 +213,41 @@ describe("generation job: simulate step (Phase 4)", () => {
     expect(db.testRuns).toHaveLength(0);
   });
 
+  it("S4-1: persist cut short by the 5 s budget keeps the verified prefix of the TestSpec and stores a limit run", async () => {
+    const { db, deps, clock, logs } = setup([GOOD_DRAFT]);
+    for (let i = 0; i < 20 && db.job.step !== "persist"; i += 1) await runOnce(deps);
+    const stored = generateStateSchema.parse(db.job.state).testSpec!;
+    expect(stored.cases.length).toBeGreaterThan(1);
+    // Every clock read is 1.5 s later: the shared budget runs out while the TestSpec is rebuilt.
+    deps.now = () => {
+      clock.advance(1500);
+      return clock.now();
+    };
+    await drain(deps, db, clock);
+    expect(db.flow.status).toBe("ready");
+    expect(logs.some((line) => line.event === "flow.persist_mismatch")).toBe(false);
+    const kept = testSpecSchema.parse(db.flow.test_spec);
+    expect(kept.cases.length).toBeLessThan(stored.cases.length);
+    expect(kept.cases).toEqual(stored.cases.slice(0, kept.cases.length));
+    expect(db.testRuns).toHaveLength(1);
+    expect((db.testRuns[0]!.results as { error: string | null }).error).toBe("limit");
+  });
+
+  it("S4-1: a tampered TestSpec is still refused when persist runs out of time", async () => {
+    const { db, deps, clock } = setup([GOOD_DRAFT]);
+    for (let i = 0; i < 20 && db.job.step !== "persist"; i += 1) await runOnce(deps);
+    const state = generateStateSchema.parse(db.job.state);
+    state.testSpec!.cases[0]!.name = "Tampered";
+    db.job.state = state;
+    deps.now = () => {
+      clock.advance(1500);
+      return clock.now();
+    };
+    await drain(deps, db, clock);
+    expect(db.flow).toMatchObject({ status: "failed", error_code: "INTERNAL" });
+    expect(db.testRuns).toHaveLength(0);
+  });
+
   it("a job at persist from before Phase 4 (no testSpec) simulates first, then persists", async () => {
     const { db, deps, clock } = setup([GOOD_DRAFT]);
     for (let i = 0; i < 20 && db.job.step !== "persist"; i += 1) await runOnce(deps);
@@ -228,17 +263,55 @@ describe("generation job: simulate step (Phase 4)", () => {
     expect(db.flow.status).toBe("ready");
   });
 
-  it("a run insert that fails is a normal step retry", async () => {
-    const { db, deps, clock } = setup([GOOD_DRAFT]);
-    db.failTestRunInsert = true;
-    for (let i = 0; i < 20 && db.job.step !== "persist"; i += 1) await runOnce(deps);
-    await runOnce(deps);
-    expect(db.job).toMatchObject({ status: "queued", step: "persist", last_error_code: "INTERNAL" });
-    db.failTestRunInsert = false;
+  it("R4-2: a deep-path flow (httpRequest → splitOut → splitOut a.b.c.d.e.f) ends ready, never INTERNAL", async () => {
+    const deep = JSON.stringify({
+      version: 1,
+      name: "Deep rows",
+      description: "Reads nested rows from the app.",
+      nodes: [
+        { key: "hook", nodeType: "n8n-nodes-base.webhook", label: "Webhook", params: { path: "rows", method: "POST", respond: "immediately" } },
+        { key: "fetch", nodeType: "n8n-nodes-base.httpRequest", label: "Fetch", params: { method: "GET", baseUrl: "YOUR_APP_URL", path: "/rows" } },
+        { key: "rows", nodeType: "n8n-nodes-base.splitOut", label: "Rows", params: { field: "items" } },
+        { key: "list", nodeType: "n8n-nodes-base.splitOut", label: "List", params: { field: "a.b.c.d.e.f" } },
+      ],
+      edges: [
+        { from: "hook", to: "fetch" },
+        { from: "fetch", to: "rows" },
+        { from: "rows", to: "list" },
+      ],
+    });
+    const { db, deps, clock } = setup([deep]);
     await drain(deps, db, clock);
     expect(db.flow.status).toBe("ready");
+    expect(testSpecSchema.safeParse(db.flow.test_spec).success).toBe(true);
     expect(db.testRuns).toHaveLength(1);
   });
+
+  it("R4-7: the run row is written only after the flow is ready; a failed insert leaves a ready flow without a run", async () => {
+    const { db, deps, clock } = setup([GOOD_DRAFT]);
+    const order: string[] = [];
+    const update = db.updateGeneratingFlow.bind(db);
+    const insert = db.insertTestRun.bind(db);
+    db.updateGeneratingFlow = async (...args) => {
+      order.push("update");
+      return update(...args);
+    };
+    db.insertTestRun = async (...args) => {
+      order.push("insert");
+      return insert(...args);
+    };
+    await drain(deps, db, clock);
+    expect(order.slice(-2)).toEqual(["update", "insert"]);
+    expect(db.testRuns).toHaveLength(1);
+
+    const failing = setup([GOOD_DRAFT]);
+    failing.db.failTestRunInsert = true;
+    await drain(failing.deps, failing.db, failing.clock);
+    expect(failing.db.flow.status).toBe("ready");
+    expect(failing.db.job.status).toBe("done");
+    expect(failing.db.testRuns).toHaveLength(0);
+  });
+
 
   it("G1: payload field names from the redacted snippets reach the TestSpec", async () => {
     const clock = new FakeClock();

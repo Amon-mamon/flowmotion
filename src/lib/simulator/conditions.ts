@@ -115,8 +115,20 @@ export function evaluateCondition(condition: Condition, scope: EvalScope): Condi
   }
 }
 
-/** Switch matching: number cases compare numerically, text cases as text. */
-export function switchMatches(value: Resolved, item: string | number): boolean {
-  if (typeof item === "number") return asNumber(value) === item;
-  return value !== undefined && toText(value) === item;
+/**
+ * Switch matching: number cases compare numerically, text cases as text. The
+ * index of the first matching case, or -1. The value's text is built once and
+ * counted against the case budget (S4-2).
+ */
+export function switchIndex(value: Resolved, cases: readonly (string | number)[], scope: EvalScope): number {
+  let text: string | null = null;
+  return cases.findIndex((item) => {
+    if (typeof item === "number") return asNumber(value) === item;
+    if (value === undefined) return false;
+    if (text === null) {
+      text = toText(value);
+      scope.charge?.(text.length);
+    }
+    return text === item;
+  });
 }

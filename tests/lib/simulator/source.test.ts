@@ -10,8 +10,41 @@ import { describe, expect, it } from "vitest";
  */
 
 const DIR = resolve(process.cwd(), "src", "lib", "simulator");
-const FILES = readdirSync(DIR).filter((file) => file.endsWith(".ts"));
-const FORBIDDEN = ["eval(", "Function(", "import(", "new RegExp(", "Date.now", "Math.random", "fetch", "setTimeout", "setInterval"];
+
+/** Every .ts / .tsx file under `dir`, any depth (S4-4), relative to `dir`. */
+function walk(dir: string, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...walk(resolve(dir, entry.name), rel));
+    else if (/\.(ts|tsx|js|mjs)$/.test(entry.name)) out.push(rel);
+  }
+  return out;
+}
+const FILES = walk(DIR);
+const FORBIDDEN_TEXT = [
+  "eval(",
+  "Function(",
+  "import(",
+  "require(",
+  "Date.now",
+  "new Date()",
+  "performance.",
+  "Math.random",
+  "crypto.",
+  "fetch",
+  "XMLHttpRequest",
+  "WebSocket",
+  "setTimeout",
+  "setInterval",
+  "setImmediate",
+  "queueMicrotask",
+  "globalThis",
+  "process.",
+  "Deno.",
+];
+/** `RegExp(` with or without `new`, any spacing. */
+const FORBIDDEN_PATTERNS = [/\bRegExp\s*\(/, /\bFunction\s*\(/, /\beval\s*\(/, /\bnew\s+Date\s*\(\s*\)/];
 const ALLOWED_IMPORTS = [/^@\/schemas\//, /^@\/lib\/flowspec\//, /^@\/lib\/n8n-catalog\//, /^@\/lib\/security\//, /^\.\//];
 
 describe("simulator source", () => {
@@ -21,7 +54,13 @@ describe("simulator source", () => {
 
   it.each(FILES)("%s contains no forbidden call", (file) => {
     const text = readFileSync(resolve(DIR, file), "utf8");
-    for (const token of FORBIDDEN) expect(text.includes(token), `${file} contains ${token}`).toBe(false);
+    for (const token of FORBIDDEN_TEXT) expect(text.includes(token), `${file} contains ${token}`).toBe(false);
+    for (const pattern of FORBIDDEN_PATTERNS) expect(pattern.test(text), `${file} matches ${pattern}`).toBe(false);
+  });
+
+  it("walks subfolders too", () => {
+    expect(FILES.length).toBeGreaterThanOrEqual(10);
+    expect(walk(resolve(process.cwd(), "src", "lib")).some((file) => file.startsWith("simulator/"))).toBe(true);
   });
 
   it.each(FILES)("%s imports only schemas, flowspec, the catalog profiles, security, and itself", (file) => {

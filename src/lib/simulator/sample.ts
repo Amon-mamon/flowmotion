@@ -1,3 +1,4 @@
+import { RESERVED_NAMES } from "@/lib/flowspec/values";
 import type { JsonValue } from "@/schemas/flow";
 import { MAX_SAMPLE_DEPTH, MAX_SAMPLE_STRING } from "@/schemas/test-run";
 
@@ -97,11 +98,20 @@ export function cloneJson<T extends JsonValue>(value: T): T {
 const isObject = (value: JsonValue | undefined): value is JsonObject =>
   value !== null && value !== undefined && typeof value === "object" && !Array.isArray(value);
 
+/** Levels of objects and lists in `value`: 0 for a scalar, 1 for `{}` or `[1]`, 2 for `[{}]`. */
+export function nestingOf(value: JsonValue): number {
+  if (value === null || typeof value !== "object") return 0;
+  let deepest = 0;
+  for (const child of Array.isArray(value) ? value : Object.values(value)) deepest = Math.max(deepest, nestingOf(child));
+  return 1 + deepest;
+}
+
 /**
  * Writes `value` at `path` inside `root`, creating objects (or lists before an
  * index). A scalar in the way is replaced. With `keepContainers`, an existing
- * object or list at the end is left alone. Paths deeper than the sample cap
- * are skipped. Returns false when nothing was written.
+ * object or list at the end is left alone. A write that would put an object
+ * or list past the sample depth cap (`isSampleData`) is skipped (R4-2).
+ * Returns false when nothing was written.
  */
 export function setPath(
   root: JsonObject,
@@ -109,7 +119,7 @@ export function setPath(
   value: JsonValue,
   keepContainers = false,
 ): boolean {
-  if (path.length === 0 || path.length > MAX_SAMPLE_DEPTH) return false;
+  if (path.length === 0 || path.length + nestingOf(value) > MAX_SAMPLE_DEPTH) return false;
   let current: JsonObject | JsonValue[] = root;
   for (let index = 0; index < path.length; index += 1) {
     const segment = path[index] as PathSegment;
@@ -170,4 +180,23 @@ export function deletePath(root: JsonObject, path: readonly PathSegment[]): void
   const lastSegment = path[path.length - 1];
   if (lastSegment === undefined) return;
   if (isObject(current) && Object.hasOwn(current, String(lastSegment))) delete current[String(lastSegment)];
+}
+
+/**
+ * `value` made valid sample data (R4-2, last resort): objects and lists at the
+ * depth cap become null, strings and keys are capped, numbers that are not
+ * finite become null, reserved keys are dropped. Total and deterministic.
+ */
+export function toSampleData(value: JsonValue, depth = 0): JsonValue {
+  if (typeof value === "string") return capSample(value);
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (value === null || typeof value !== "object") return value;
+  if (depth >= MAX_SAMPLE_DEPTH) return null;
+  if (Array.isArray(value)) return value.map((item) => toSampleData(item, depth + 1));
+  const out: JsonObject = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (key.length > MAX_SAMPLE_STRING || RESERVED_NAMES.has(key)) continue;
+    out[key] = toSampleData(item, depth + 1);
+  }
+  return out;
 }

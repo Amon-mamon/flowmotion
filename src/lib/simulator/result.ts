@@ -16,18 +16,19 @@ import {
   type TestStepResult,
 } from "@/schemas/test-run";
 
-import { buildModel, outputLabels } from "./model";
+import { buildModel, outputLabels, shortType } from "./model";
 import type { CaseRecord, SimulationResult, StepRecord } from "./run";
 import type { JsonObject } from "./sample";
 import { branchOutputs } from "./test-spec";
-import { SIM_NOW, SIMULATOR_VERSION } from "./version";
+import { REDACT_LOOKAHEAD, SIM_NOW, SIMULATOR_VERSION } from "./version";
 
 /**
  * `buildTestRun` (contract section 11 "Phase 4" P3, P4): the raw simulation
  * result as the section 6 `TestRun` DTO, with the verdict and level
  * (docs/testing.md "Checks"). Every string goes through the secret scanner's
- * redaction (code-text mode); then the 512 KB cap; then `testRunSchema`.
- * Pure.
+ * redaction (code-text mode) before it is cut to its display cap, and again
+ * after (S4-3); then the 512 KB cap; then `testRunSchema`. Never throws on a
+ * run of a checked FlowSpec: oversized output degrades (R4-4). Pure.
  */
 
 export type TestRunBody = Omit<TestRun, "id" | "createdAt">;
@@ -36,23 +37,59 @@ export interface BuiltTestRun {
   run: TestRunBody;
   /** Strings replaced by their redacted form (only this count is logged). */
   redacted: number;
+  /** Cases dropped by the 512 KB cap (only this count is logged). */
+  droppedCases: number;
 }
 
 export const PREVIEW_TEXT_MAX = 1000;
 const MAX_ITEM_COUNT = 1000;
 const MAX_ACTION_COUNT = 1000;
+const ACTION_TEXT_MAX = 300;
+const FIELD_NAME_MAX = 64;
+const FIELD_VALUE_MAX = 300;
+const PROBLEM_TEXT_MAX = 300;
 const SCAN_PATH = "test-run.txt";
 /** Placeholder id and time used only to validate the body before the database assigns them. */
 const CHECK_ID = "00000000-0000-4000-8000-000000000000";
 /** Room left for `id` and `createdAt` under the 512 KB cap. */
 const CAP_MARGIN = 256;
 
-export function dataPreview(items: readonly JsonObject[]): DataPreview {
+/**
+ * The secret scanner's redaction with a count. `cut` redacts before it cuts
+ * (looking `REDACT_LOOKAHEAD` characters past the cap, so a secret across the
+ * cut is caught whole) and re-checks the kept text (S4-3).
+ */
+export class Redactor {
+  count = 0;
+  private readonly cache = new Map<string, string>();
+
+  clean(text: string): string {
+    let redacted = this.cache.get(text);
+    if (redacted === undefined) {
+      redacted = scan(SCAN_PATH, text).redacted;
+      this.cache.set(text, redacted);
+    }
+    if (redacted !== text) this.count += 1;
+    return redacted;
+  }
+
+  cut(text: string, max: number): { text: string; truncated: boolean } {
+    const windowed = text.length > max + REDACT_LOOKAHEAD;
+    const redacted = this.clean(windowed ? text.slice(0, max + REDACT_LOOKAHEAD) : text);
+    let kept = redacted.length > max ? redacted.slice(0, max) : redacted;
+    kept = this.clean(kept);
+    if (kept.length > max) kept = kept.slice(0, max);
+    return { text: kept, truncated: windowed || redacted.length > max };
+  }
+}
+
+export function dataPreview(items: readonly JsonObject[], redactor: Redactor = new Redactor()): DataPreview {
   const first = items[0];
   const text = first === undefined ? "" : JSON.stringify(first, null, 2);
+  const cut = redactor.cut(text, PREVIEW_TEXT_MAX);
   return {
-    text: text.length > PREVIEW_TEXT_MAX ? text.slice(0, PREVIEW_TEXT_MAX) : text,
-    truncated: text.length > PREVIEW_TEXT_MAX,
+    text: cut.text,
+    truncated: cut.truncated,
     itemCount: Math.min(items.length, MAX_ITEM_COUNT),
   };
 }
@@ -67,13 +104,18 @@ function stepStatus(record: StepRecord | undefined): TestStepResult["status"] {
 function caseResult(
   model: ReturnType<typeof buildModel>,
   record: CaseRecord,
+  redactor: Redactor,
 ): TestCaseResult {
+  const preview = (items: readonly JsonObject[]) => dataPreview(items, redactor);
+  const capped = (text: string, max: number) => redactor.cut(text, max).text;
   const steps: TestStepResult[] = model.order.map((key) => {
     const node = model.byKey.get(key)!;
     const step = record.steps.get(key);
     const status = stepStatus(step);
     const reached = status !== "not_reached" && step !== undefined;
-    const labels = outputLabels(node);
+    // R4-1: a filter's one output is shown as "kept" and/or "removed" (branchOutputs labels).
+    const labels =
+      shortType(node.nodeType) === "filter" ? branchOutputs(node).map((branch) => branch.label) : outputLabels(node);
     const isTrigger = model.trigger?.key === key;
     return {
       nodeKey: node.key,
@@ -85,16 +127,24 @@ function caseResult(
       itemsOut: step?.itemsOut ?? 0,
       branchesTaken:
         reached && labels.length > 1 ? [...step.outputsTaken].sort((a, b) => a - b).map((index) => labels[index] ?? "") : [],
-      input: reached && !isTrigger ? dataPreview(step.firstInput ?? []) : null,
-      output: reached ? dataPreview(step.firstOutput ?? []) : null,
+      input: reached && !isTrigger ? preview(step.firstInput ?? []) : null,
+      output: reached ? preview(step.firstOutput ?? []) : null,
       action:
         reached && step.action !== null
-          ? { ...step.action, count: Math.max(1, Math.min(step.actionCount, MAX_ACTION_COUNT)) }
+          ? {
+              kind: step.action.kind,
+              text: capped(step.action.text, ACTION_TEXT_MAX),
+              fields: step.action.fields.map((field) => ({
+                name: capped(field.name, FIELD_NAME_MAX),
+                value: capped(field.value, FIELD_VALUE_MAX),
+              })),
+              count: Math.max(1, Math.min(step.actionCount, MAX_ACTION_COUNT)),
+            }
           : null,
       problems: (step?.problems ?? []).map((problem) => ({
         rule: problem.rule,
         severity: problem.rule === "S2" ? ("warning" as const) : ("error" as const),
-        text: problem.text,
+        text: capped(problem.text, PROBLEM_TEXT_MAX),
       })),
     };
   });
@@ -103,24 +153,21 @@ function caseResult(
     name: record.name,
     passed: !steps.some((step) => step.status === "failed"),
     stopped: record.stopped,
-    trigger: dataPreview([record.trigger]),
+    trigger: preview([record.trigger]),
     steps,
   };
 }
 
-/** Applies the secret scanner's redaction to every string; returns how many changed. */
-function redactStrings<T>(value: T): { value: T; count: number } {
-  const cache = new Map<string, string>();
-  let count = 0;
+/**
+ * Applies the secret scanner's redaction to every string. A redacted string
+ * never grows past the original's length, so every schema cap still holds
+ * (R4-4).
+ */
+function redactStrings<T>(value: T, redactor: Redactor): T {
   const visit = (item: unknown): unknown => {
     if (typeof item === "string") {
-      let redacted = cache.get(item);
-      if (redacted === undefined) {
-        redacted = scan(SCAN_PATH, item).redacted;
-        cache.set(item, redacted);
-      }
-      if (redacted !== item) count += 1;
-      return redacted;
+      const redacted = redactor.clean(item);
+      return redacted.length > item.length ? redacted.slice(0, item.length) : redacted;
     }
     if (Array.isArray(item)) return item.map(visit);
     if (item !== null && typeof item === "object") {
@@ -128,28 +175,68 @@ function redactStrings<T>(value: T): { value: T; count: number } {
     }
     return item;
   };
-  return { value: visit(value) as T, count };
+  return visit(value) as T;
 }
 
 const bytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
-/** The 512 KB cap: input previews, then output previews, become null from the last case backwards. */
-function applySizeCap(run: TestRunBody): TestRunBody {
+/**
+ * The 512 KB cap (testing.md "Limits"): input previews, then output
+ * previews, become null from the last case backwards; then action fields are
+ * emptied the same way; then whole cases are dropped from the end, passing
+ * cases first, always keeping the first case and one failing case, so the
+ * verdict and the level stay true (R4-4). Counts follow the kept cases.
+ */
+function applySizeCap(run: TestRunBody): { run: TestRunBody; droppedCases: number } {
   const limit = MAX_TESTRUN_BYTES - CAP_MARGIN;
-  if (bytes(run) <= limit) return run;
+  // The size is kept up to date by difference (linear, not one full measure per change).
+  let size = bytes(run);
+  if (size <= limit) return { run, droppedCases: 0 };
   const cases = run.cases.map((testCase) => ({ ...testCase, steps: testCase.steps.map((step) => ({ ...step })) }));
   const capped = { ...run, cases };
-  for (const field of ["input", "output"] as const) {
+  for (const field of ["input", "output", "action"] as const) {
     for (let caseIndex = cases.length - 1; caseIndex >= 0; caseIndex -= 1) {
       const steps = cases[caseIndex]!.steps;
       for (let stepIndex = steps.length - 1; stepIndex >= 0; stepIndex -= 1) {
-        if (steps[stepIndex]![field] === null) continue;
-        steps[stepIndex]![field] = null;
-        if (bytes(capped) <= limit) return capped;
+        const step = steps[stepIndex]!;
+        if (field === "action") {
+          if (step.action === null || step.action.fields.length === 0) continue;
+          size -= bytes(step.action.fields) - bytes([]);
+          step.action = { ...step.action, fields: [] };
+        } else {
+          const value = step[field];
+          if (value === null) continue;
+          size -= bytes(value) - bytes(null);
+          step[field] = null;
+        }
+        if (size <= limit && bytes(capped) <= limit) return { run: capped, droppedCases: 0 };
       }
     }
   }
-  return capped;
+  let kept = [...cases];
+  const firstFailing = kept.findIndex((testCase) => !testCase.passed);
+  for (const passing of [true, false]) {
+    for (let index = kept.length - 1; index >= 1 && size > limit; index -= 1) {
+      const testCase = kept[index]!;
+      if (testCase.passed !== passing || (!passing && cases.indexOf(testCase) === firstFailing)) continue;
+      size -= bytes(testCase) + 1;
+      kept = kept.filter((item) => item !== testCase);
+    }
+  }
+  const steps = kept.flatMap((testCase) => testCase.steps);
+  const withSeverity = (severity: "error" | "warning") =>
+    steps.filter((step) => step.problems.some((problem) => problem.severity === severity)).length;
+  return {
+    run: {
+      ...capped,
+      cases: kept,
+      caseCount: kept.length,
+      failedCaseCount: kept.filter((testCase) => !testCase.passed).length,
+      problemCount: withSeverity("error"),
+      warningCount: withSeverity("warning"),
+    },
+    droppedCases: cases.length - kept.length,
+  };
 }
 
 export function buildTestRun(input: {
@@ -161,7 +248,8 @@ export function buildTestRun(input: {
 }): BuiltTestRun {
   const { spec, testSpec, result, checklist, source } = input;
   const model = buildModel(spec);
-  const cases = result.cases.map((record) => caseResult(model, record));
+  const redactor = new Redactor();
+  const cases = result.cases.map((record) => caseResult(model, record, redactor));
 
   const branches: BranchCoverage[] = [];
   for (const key of model.order) {
@@ -208,9 +296,9 @@ export function buildTestRun(input: {
     },
   };
 
-  const redacted = redactStrings(body);
-  const capped = applySizeCap(redacted.value);
+  const redacted = redactStrings(body, redactor);
+  const capped = applySizeCap(redacted);
   // Validates the final body (the database assigns id and createdAt later).
-  testRunSchema.parse({ ...capped, id: CHECK_ID, createdAt: SIM_NOW });
-  return { run: capped, redacted: redacted.count };
+  testRunSchema.parse({ ...capped.run, id: CHECK_ID, createdAt: SIM_NOW });
+  return { run: capped.run, redacted: redactor.count, droppedCases: capped.droppedCases };
 }

@@ -17,12 +17,14 @@ import type {
   SqlParams,
   TelegramParams,
 } from "./params";
+import { REDACT_LOOKAHEAD } from "./version";
 import type { FlowSpecNode } from "@/schemas/flowspec";
 
 /**
  * What a tier-2 node or `respondToWebhook` would do (contract section 11
  * "Phase 4" P3, exact texts). Nothing is sent: the action is recorded with
- * the values of the first item. Pure.
+ * the values of the first item. Texts are kept a little past their display
+ * caps: `buildTestRun` redacts secrets first and then cuts (S4-3). Pure.
  */
 
 export type RawAction = Omit<StepAction, "count">;
@@ -32,7 +34,9 @@ export const FIELD_NAME_MAX = 64;
 export const FIELD_VALUE_MAX = 300;
 const MAX_FIELDS = 20;
 
-const cut = (text: string, max: number): string => (text.length > max ? text.slice(0, max) : text);
+/** Cut to the display cap plus the redaction look-ahead (S4-3). */
+const cut = (text: string, max: number): string =>
+  text.length > max + REDACT_LOOKAHEAD ? text.slice(0, max + REDACT_LOOKAHEAD) : text;
 
 /** Whether a tier-2 node reads (returns rows) rather than sends or writes. */
 export function isReadNode(node: FlowSpecNode): boolean {

@@ -1,11 +1,12 @@
-import { parseTemplate } from "@/lib/flowspec/expression";
+import { parseTemplate, type ExpressionComparator, type ExpressionOperand } from "@/lib/flowspec/expression";
 import type { JsonValue } from "@/schemas/flow";
+
+import { MAX_EXPRESSION_TEXT, SimulationLimitError } from "./version";
 
 /**
  * Safe evaluator for the section 7 expression subset (docs/testing.md
- * "Simulator engine", D-102). Texts are first checked by the shared linear
- * parser (`parseTemplate`); each `{{ … }}` is then turned into a tiny syntax
- * tree here and walked. Nothing is executed: no dynamic code, no data-built
+ * "Simulator engine", D-102). Texts are parsed by the shared linear parser
+ * (`parseTemplate`), whose syntax tree of each `{{ … }}` is walked here. Nothing is executed: no dynamic code, no data-built
  * patterns. Paths read own properties only. Pure and runtime-neutral.
  */
 
@@ -21,7 +22,7 @@ export interface Ref {
 
 export type Literal = string | number | boolean | null;
 export type Operand = { kind: "ref"; ref: Ref } | { kind: "literal"; value: Literal };
-export type Comparator = "==" | "!=" | ">" | ">=" | "<" | "<=";
+export type Comparator = ExpressionComparator;
 export interface Expression {
   left: Operand;
   cmp: Comparator | null;
@@ -37,89 +38,9 @@ export interface Template {
 /** The value read for a reference: `undefined` when missing. */
 export type Resolved = JsonValue | undefined;
 
-class Cursor {
-  pos = 0;
-  constructor(readonly source: string) {}
-  peek(): string {
-    return this.source.charAt(this.pos);
-  }
-  spaces(): void {
-    while (this.peek() === " " || this.peek() === "\n") this.pos += 1;
-  }
-  take(literal: string): boolean {
-    if (this.source.startsWith(literal, this.pos)) {
-      this.pos += literal.length;
-      return true;
-    }
-    return false;
-  }
-  quoted(): string {
-    const quote = this.peek();
-    const end = this.source.indexOf(quote, this.pos + 1);
-    const value = this.source.slice(this.pos + 1, end);
-    this.pos = end + 1;
-    return value;
-  }
-  while(test: (char: string) => boolean): string {
-    const start = this.pos;
-    while (this.pos < this.source.length && test(this.peek())) this.pos += 1;
-    return this.source.slice(start, this.pos);
-  }
-}
-
-const isWordChar = (char: string): boolean => /^[A-Za-z0-9_]$/.test(char);
-const isDigitChar = (char: string): boolean => char >= "0" && char <= "9";
-
-function readPath(cursor: Cursor): PathSegment[] {
-  const path: PathSegment[] = [];
-  for (;;) {
-    if (cursor.take(".")) {
-      path.push(cursor.while(isWordChar));
-    } else if (cursor.peek() === "[") {
-      cursor.pos += 1;
-      const next = cursor.peek();
-      if (next === '"' || next === "'") path.push(cursor.quoted());
-      else path.push(Number(cursor.while(isDigitChar)));
-      cursor.take("]");
-    } else {
-      return path;
-    }
-  }
-}
-
-function readOperand(cursor: Cursor): Operand {
-  const start = cursor.pos;
-  if (cursor.take("$json")) {
-    const path = readPath(cursor);
-    return { kind: "ref", ref: { node: null, path, text: cursor.source.slice(start, cursor.pos) } };
-  }
-  if (cursor.take("$node[")) {
-    const label = cursor.quoted();
-    cursor.take("].json");
-    const path = readPath(cursor);
-    return { kind: "ref", ref: { node: label, path, text: cursor.source.slice(start, cursor.pos) } };
-  }
-  const char = cursor.peek();
-  if (char === '"' || char === "'") return { kind: "literal", value: cursor.quoted() };
-  if (cursor.take("true")) return { kind: "literal", value: true };
-  if (cursor.take("false")) return { kind: "literal", value: false };
-  if (cursor.take("null")) return { kind: "literal", value: null };
-  const number = cursor.while((c) => c === "-" || c === "." || isDigitChar(c));
-  return { kind: "literal", value: Number(number) };
-}
-
-const COMPARATORS: readonly Comparator[] = ["==", "!=", ">=", "<=", ">", "<"];
-
-/** Parses the inside of one `{{ … }}` that `parseTemplate` already accepted. */
-function readExpression(inner: string): Expression {
-  const cursor = new Cursor(inner);
-  cursor.spaces();
-  const left = readOperand(cursor);
-  cursor.spaces();
-  const cmp = COMPARATORS.find((candidate) => cursor.take(candidate)) ?? null;
-  if (cmp === null) return { left, cmp: null, right: null };
-  cursor.spaces();
-  return { left, cmp, right: readOperand(cursor) };
+function toOperand(operand: ExpressionOperand): Operand {
+  if (operand.kind === "literal") return { kind: "literal", value: operand.value };
+  return { kind: "ref", ref: { node: operand.node, path: operand.path, text: operand.text } };
 }
 
 const templateCache = new Map<string, Template | null>();
@@ -142,7 +63,12 @@ export function parseText(text: string): Template | null {
         parts.push({ kind: "literal", text: segment.text });
         continue;
       }
-      const expression = readExpression(segment.text.slice(2, -2));
+      // R4-10: the tree comes from the shared parser; nothing is parsed twice.
+      const expression: Expression = {
+        left: toOperand(segment.ast.left),
+        cmp: segment.ast.cmp,
+        right: segment.ast.right === null ? null : toOperand(segment.ast.right),
+      };
       parts.push({ kind: "expression", expression });
       for (const operand of [expression.left, expression.right]) {
         if (operand?.kind === "ref") refs.push(operand.ref);
@@ -236,6 +162,8 @@ export interface EvalScope {
   json: Resolved;
   /** Output json of a node by label for this item, or `undefined` when that node has not run. */
   node: (label: string) => Resolved;
+  /** Counts produced text against the case's 2 MB budget (S4-2); may throw the limit. */
+  charge?: (characters: number) => void;
 }
 
 export interface Evaluated {
@@ -279,7 +207,29 @@ export function evaluateValue(value: unknown, scope: EvalScope): Evaluated {
   if (only?.kind === "expression") return { value: evaluateExpression(only.expression, scope, missing), missing };
   let out = "";
   for (const part of template.parts) {
-    out += part.kind === "literal" ? part.text : toText(evaluateExpression(part.expression, scope, missing));
+    const piece = part.kind === "literal" ? part.text : toText(evaluateExpression(part.expression, scope, missing));
+    // S4-2: one joined text is capped; a larger one ends the run as a limit.
+    if (out.length + piece.length > MAX_EXPRESSION_TEXT) throw new SimulationLimitError();
+    out += piece;
   }
+  scope.charge?.(out.length);
   return { value: out, missing };
+}
+
+/**
+ * The references of a FlowSpec value that resolve to `undefined`, the same
+ * list `evaluateValue` reports, without building any text (check S1, S4-2).
+ */
+export function missingRefs(value: unknown, scope: EvalScope): Ref[] {
+  if (typeof value !== "string" || !value.includes("{{")) return [];
+  const template = parseText(value);
+  if (template === null) return [];
+  const missing: Ref[] = [];
+  for (const part of template.parts) {
+    if (part.kind !== "expression") continue;
+    for (const operand of [part.expression.left, part.expression.right]) {
+      if (operand?.kind === "ref" && resolveRef(operand.ref, scope) === undefined) missing.push(operand.ref);
+    }
+  }
+  return missing;
 }

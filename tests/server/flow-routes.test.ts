@@ -621,7 +621,7 @@ describe("Phase 4: test run summaries on the read routes (D-108)", () => {
     expect(flows.map((item) => [item.id, item.testLevel, item.testPassed])).toEqual([
       [FLOW_READY, "valid", false],
       [OTHER, null, null],
-      [FLOW_GEN, null, true],
+      [FLOW_GEN, null, null], // R4-7: a flow that is not ready reports no verdict
     ]);
     expect(state.order.filter((step) => step === "select:flow_test_runs")).toHaveLength(1);
   });

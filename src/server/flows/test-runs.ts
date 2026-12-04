@@ -91,7 +91,9 @@ async function newestRunRow(userId: string, flowId: string): Promise<RunRow | nu
     .select(RUN_COLUMNS)
     .eq("user_id", userId)
     .eq("flow_id", flowId)
+    // Same order as the retention delete (R4-8): newest first, id breaks ties.
     .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(1);
   if (error !== null) failed("flow_test_runs select", error);
   const rows = z.array(runRowSchema).parse(data ?? []);
@@ -122,10 +124,11 @@ export async function latestTestTags(userId: string, flowIds: readonly string[])
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("flow_test_runs")
-    .select("flow_id, level, passed, created_at")
+    .select("id, flow_id, level, passed, created_at")
     .eq("user_id", userId)
     .in("flow_id", [...flowIds])
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
   if (error !== null) failed("flow_test_runs select", error);
   const rows = z
     .array(z.object({ flow_id: z.uuid(), level: testLevelSchema, passed: z.boolean(), created_at: z.string() }))

@@ -24,7 +24,8 @@ import { CATALOG_VERSION, N8N_VERSION } from "@/lib/n8n-catalog/version";
 import { classifyPath } from "@/lib/security/path-policy";
 import { scan } from "@/lib/security/secret-scanner";
 import { detectServices, parseStoredSignals } from "@/lib/services/detect";
-import { buildTestRun, buildTestSpec, simulate, type SimulationResult } from "@/lib/simulator";
+import type { TestSpec } from "@/schemas/test-run";
+import { buildTestRun, buildTestSpec, createDeadline, simulate, type SimulationResult } from "@/lib/simulator";
 import { assertExportSafe, ExportNotSafeError, validateWorkflow } from "@/lib/validator";
 import { signalSchema, type Signal } from "@/schemas/analysis";
 import type { JobErrorCode } from "@/schemas/api";
@@ -446,8 +447,10 @@ export async function stepSimulate(ctx: GenerateStepContext): Promise<GenerateOu
   if (state.spec === undefined || state.n8nJson === undefined || state.checklist === undefined) {
     return backToAi(state, []);
   }
-  const testSpec = buildTestSpec(state.spec, state.payloadFields);
-  const result = simulate(state.spec, testSpec, { clock: () => deps.now().getTime() });
+  // S4-1: one 5 s budget for building the TestSpec and running it.
+  const deadline = createDeadline(() => deps.now().getTime());
+  const testSpec = buildTestSpec(state.spec, state.payloadFields, { deadline });
+  const result = simulate(state.spec, testSpec, { deadline });
   assertActive(ctx);
   const next: GenerateState = { ...state, testSpec };
   const feedback = simulationFeedback(result, state.spec.nodes.map((node) => node.key));
@@ -526,26 +529,24 @@ export async function stepPersist(ctx: GenerateStepContext): Promise<GenerateOut
     deps.log?.("flow.persist_mismatch", { jobId: ctx.jobId, flowId: ctx.flow.id });
     return { kind: "end", errorCode: "INTERNAL" };
   }
-  // G5: the TestSpec is rebuilt and must equal the stored one; the run is re-done here.
-  const testSpec = buildTestSpec(spec, state.payloadFields);
-  if (canonicalJson(testSpec) !== canonicalJson(state.testSpec)) {
+  // G5: the TestSpec is rebuilt and must equal the stored one; the run is re-done here,
+  // within one 5 s budget (S4-1). A rebuild cut short by the budget holds the first
+  // cases of the full build only, so it must be a prefix of the stored one; it is
+  // then the TestSpec used and stored.
+  const deadline = createDeadline(() => deps.now().getTime());
+  const testSpec = buildTestSpec(spec, state.payloadFields, { deadline });
+  const matches = deadline.expired()
+    ? isPrefixTestSpec(testSpec, state.testSpec)
+    : canonicalJson(testSpec) === canonicalJson(state.testSpec);
+  if (!matches) {
     deps.log?.("flow.persist_mismatch", { jobId: ctx.jobId, flowId: ctx.flow.id });
     return { kind: "end", errorCode: "INTERNAL" };
   }
-  const result = simulate(spec, testSpec, { clock: () => deps.now().getTime() });
+  const result = simulate(spec, testSpec, { deadline });
   const built = buildTestRun({ spec, testSpec, result, checklist, source: "generation" });
   if (built.redacted > 0) deps.log?.("flow.test_redacted", { flowId: ctx.flow.id, count: built.redacted });
+  if (built.droppedCases > 0) deps.log?.("flow.test_capped", { flowId: ctx.flow.id, count: built.droppedCases });
   const { level, passed, source, simulatorVersion, ...results } = built.run;
-  assertActive(ctx);
-  await deps.db.insertTestRun({
-    flowId: ctx.flow.id,
-    userId: ctx.flow.user_id,
-    level,
-    passed,
-    source,
-    simulatorVersion,
-    results: jsonValueSchema.parse(results),
-  });
   assertActive(ctx);
   const updated = await deps.db.updateGeneratingFlow(ctx.flow.id, {
     name: spec.name,
@@ -559,7 +560,34 @@ export async function stepPersist(ctx: GenerateStepContext): Promise<GenerateOut
     error_code: null,
   });
   if (!updated) return { kind: "end", errorCode: "INTERNAL", touchFlow: false };
+  // R4-7: the run row is written only once the flow is ready, so a flow that is not
+  // ready never keeps a generation run. A failed insert leaves a ready flow without
+  // a run (the user can run the test); it is logged by id and never retried, because
+  // the flow write already happened.
+  const runRow = {
+    flowId: ctx.flow.id,
+    userId: ctx.flow.user_id,
+    level,
+    passed,
+    source,
+    simulatorVersion,
+    results: jsonValueSchema.parse(results),
+  };
+  try {
+    await deps.db.insertTestRun(runRow);
+  } catch {
+    deps.log?.("flow.test_run_insert_failed", { jobId: ctx.jobId, flowId: ctx.flow.id });
+  }
   return { kind: "done" };
+}
+
+/** True when `rebuilt` (cut short by the time budget) holds exactly the first cases of `stored`. */
+function isPrefixTestSpec(rebuilt: TestSpec, stored: TestSpec): boolean {
+  if (rebuilt.cases.length > stored.cases.length) return false;
+  return (
+    canonicalJson({ ...rebuilt, cases: [] }) === canonicalJson({ ...stored, cases: [] }) &&
+    canonicalJson(rebuilt.cases) === canonicalJson(stored.cases.slice(0, rebuilt.cases.length))
+  );
 }
 
 export async function runGenerateStep(ctx: GenerateStepContext, step: string): Promise<GenerateOutcome> {

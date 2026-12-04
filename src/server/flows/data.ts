@@ -210,7 +210,8 @@ export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> 
       category: link.category,
       size: summarySize(row),
       testLevel: row.status === "ready" ? (tags.get(row.id)?.level ?? null) : null,
-      testPassed: tags.get(row.id)?.passed ?? null,
+      // R4-7: like testLevel, only a ready flow reports a verdict.
+      testPassed: row.status === "ready" ? (tags.get(row.id)?.passed ?? null) : null,
     });
   }
   return out;

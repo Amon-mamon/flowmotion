@@ -4,8 +4,17 @@ import type { FlowSpec, FlowSpecNode } from "@/schemas/flowspec";
 import type { PayloadField, TestCase, TestSpec } from "@/schemas/test-run";
 
 import { buildAction, isReadNode, type RawAction } from "./actions";
-import { describeValue, evaluateCondition, switchMatches, writtenRef } from "./conditions";
-import { evaluateValue, readPathValue, refsOf, singleRef, type EvalScope, type Ref, type Resolved } from "./evaluate";
+import { describeValue, evaluateCondition, switchIndex, writtenRef } from "./conditions";
+import {
+  evaluateValue,
+  missingRefs,
+  readPathValue,
+  refsOf,
+  singleRef,
+  type EvalScope,
+  type Ref,
+  type Resolved,
+} from "./evaluate";
 import { buildModel, isTier2, parsedParams, shortType, WEBHOOK_ROOTS, type FlowModel } from "./model";
 import { inputIsWebhookPassThrough, traceRef } from "./origin";
 import type {
@@ -28,8 +37,11 @@ import {
   MAX_ITEMS_PER_CONNECTION,
   MAX_LOOP_ROUNDS,
   MAX_NODE_RUNS_PER_CASE,
-  MAX_RUN_MS,
+  createDeadline,
+  REDACT_LOOKAHEAD,
   SIM_NOW,
+  SimulationLimitError,
+  type Deadline,
 } from "./version";
 
 /**
@@ -37,7 +49,8 @@ import {
  * FlowSpec on the TestSpec's sample data, node by node, in n8n v1 order, and
  * records per step what came in, what went out, what would have been sent,
  * and the checks S1-S3. Nothing calls out. Pure and deterministic; the only
- * outside input is an optional clock that can end a run after 5 s.
+ * outside input is an optional deadline (a clock) that can end a run after
+ * 5 s. Every node run, every item, and every produced text is bounded (S4-2).
  */
 
 export type ProblemRule = "S1" | "S2" | "S3";
@@ -79,14 +92,20 @@ export interface SimulationResult {
 }
 
 export interface SimulateOptions {
-  /** Milliseconds clock for the 5 s run limit; without one the run has no time limit. */
+  /**
+   * The shared 5 s budget (S4-1): pass the same deadline to `buildTestSpec`
+   * and to the run. Wins over `clock`.
+   */
+  deadline?: Deadline;
+  /** Milliseconds clock: a fresh 5 s budget for this run only. Without either, no time limit. */
   clock?: () => number;
 }
 
-class LimitError extends Error {}
+const LimitError = SimulationLimitError;
 
 const MAX_PROBLEMS_PER_STEP = 10;
-const PROBLEM_TEXT_MAX = 300;
+/** Cut again to 300 by `buildTestRun` after redaction (S4-3). */
+const PROBLEM_TEXT_MAX = 300 + REDACT_LOOKAHEAD;
 const S1_WEBHOOK_HINT = " Webhook data is under $json.body.";
 
 const cut = (text: string, max: number): string => (text.length > max ? text.slice(0, max) : text);
@@ -201,7 +220,7 @@ class CaseRunner {
     private readonly testCase: TestCase,
     private readonly payloadFields: readonly PayloadField[],
     private readonly branchHits: Map<string, string[]>,
-    private readonly deadline: (() => boolean) | null,
+    private readonly deadline: Deadline | null,
   ) {
     this.record = {
       id: testCase.id,
@@ -248,6 +267,7 @@ class CaseRunner {
 
   private scope(item: JsonObject, index: number): EvalScope {
     return {
+      charge: (characters) => this.charge(characters),
       json: item,
       node: (label) => {
         const node = this.model.byLabel.get(label);
@@ -307,7 +327,23 @@ class CaseRunner {
   private tick(): void {
     this.runs += 1;
     if (this.runs > MAX_NODE_RUNS_PER_CASE) throw new LimitError();
-    if (this.deadline !== null && this.deadline()) throw new LimitError();
+    this.guard();
+  }
+
+  /** The time limit, checked between node runs and inside every per-item loop (S4-2). */
+  private guard(): void {
+    if (this.deadline !== null && this.deadline.expired()) throw new LimitError();
+  }
+
+  /** Counts produced data against the case's 2 MB budget (S4-2). */
+  private charge(characters: number): void {
+    this.bytes += characters;
+    if (this.bytes > MAX_ITEM_BYTES_PER_CASE) throw new LimitError();
+  }
+
+  /** Counts a value written into an item; text was already counted when it was evaluated. */
+  private chargeValue(value: Resolved): void {
+    if (value !== null && typeof value === "object") this.charge(JSON.stringify(value).length);
   }
 
   private runNode(work: Work): void {
@@ -380,8 +416,13 @@ class CaseRunner {
     step.itemsOut += produced;
     const firstNonEmpty = outputs.find((items) => items.length > 0);
     if (step.firstOutput === null && firstNonEmpty !== undefined) step.firstOutput = firstNonEmpty;
-    this.bytes += JSON.stringify(outputs).length;
-    if (this.bytes > MAX_ITEM_BYTES_PER_CASE) throw new LimitError();
+    // Counted item by item, so one huge output stops at the budget (S4-2).
+    for (const items of outputs) {
+      for (const item of items) {
+        this.guard();
+        this.charge(JSON.stringify(item).length);
+      }
+    }
     this.lastOutput.set(node.key, outputs.flat());
 
     const type = shortType(node.nodeType);
@@ -417,11 +458,12 @@ class CaseRunner {
       shortType(this.model.trigger.nodeType) === "webhook" &&
       inputIsWebhookPassThrough(this.model, node.key);
     for (const [index, item] of items.entries()) {
+      this.guard();
       const scope = this.scope(item, index);
       for (const entry of values) {
         if (typeof entry.value !== "string" || !entry.value.includes("{{")) continue;
-        const missing = evaluateValue(entry.value, scope).missing;
-        for (const ref of missing) {
+        // References only: no text is built here (S4-2).
+        for (const ref of missingRefs(entry.value, scope)) {
           if (entry.allowMissing && singleRef(entry.value) === ref) continue;
           this.problem(step, "S1", this.s1Text(ref, hint));
         }
@@ -465,7 +507,10 @@ class CaseRunner {
   private behave(node: FlowSpecNode, step: StepRecord, items: JsonObject[]): Outputs | null {
     const type = shortType(node.nodeType);
     const each = <T>(fn: (item: JsonObject, scope: EvalScope, index: number) => T): T[] =>
-      items.map((item, index) => fn(item, this.scope(item, index), index));
+      items.map((item, index) => {
+        this.guard();
+        return fn(item, this.scope(item, index), index);
+      });
 
     switch (type) {
       case "manualTrigger":
@@ -479,6 +524,7 @@ class CaseRunner {
         const kept: JsonObject[] = [];
         const other: JsonObject[] = [];
         for (const [index, item] of items.entries()) {
+          this.guard();
           const scope = this.scope(item, index);
           const results: boolean[] = [];
           for (const condition of params.conditions) {
@@ -491,7 +537,11 @@ class CaseRunner {
         }
         if (type === "filter") {
           if (kept.length > 0) this.hit(node.key, 0);
-          if (other.length > 0) this.hit(node.key, 1);
+          if (other.length > 0) {
+            this.hit(node.key, 1);
+            // R4-1: "removed" is shown as taken; output 0 ("kept") is added by finishRun.
+            step.outputsTaken.add(1);
+          }
           return [kept];
         }
         return [kept, other];
@@ -502,7 +552,7 @@ class CaseRunner {
         const outputs: Outputs = Array.from({ length: params.cases.length + (params.fallback ? 1 : 0) }, () => []);
         each((item, scope) => {
           const value = evaluateValue(params.value, scope).value;
-          const index = params.cases.findIndex((entry) => switchMatches(value, entry));
+          const index = switchIndex(value, params.cases, scope);
           if (index >= 0) outputs[index]!.push(item);
           else if (params.fallback) outputs[params.cases.length]!.push(item);
         });
@@ -516,6 +566,7 @@ class CaseRunner {
             const out: JsonObject = params.keepOtherFields ? cloneJson(item) : {};
             for (const field of params.fields) {
               const value = evaluateValue(field.value, scope).value;
+              this.chargeValue(value);
               out[field.name] = value === undefined ? null : (value as JsonValue);
             }
             return out;
@@ -527,6 +578,7 @@ class CaseRunner {
         if (params === null) return [items];
         return [
           items.map((item) => {
+            this.guard();
             const out = cloneJson(item);
             for (const key of params.keys) {
               const path = key.from.split(".");
@@ -572,6 +624,7 @@ class CaseRunner {
         const seen = new Set<string>();
         const out: JsonObject[] = [];
         for (const item of items) {
+          this.guard();
           const key =
             params.fields.length === 0
               ? canonical(item)
@@ -588,6 +641,7 @@ class CaseRunner {
         const path = params.field.split(".");
         const out: JsonObject[] = [];
         for (const item of items) {
+          this.guard();
           const value = readPathValue(item, path);
           if (!Array.isArray(value)) {
             return this.stopWithS3(step, `Expects a list in ${params.field}, but its value is ${describeValue(value)}.`);
@@ -614,11 +668,17 @@ class CaseRunner {
         if (params === null) return [items];
         const out: JsonObject[] = [];
         for (const [index, item] of items.entries()) {
+          this.guard();
           const next = cloneJson(item);
           if (params.operation === "now") {
             next[params.as] = SIM_NOW;
           } else {
             const value = evaluateValue(params.value, this.scope(item, index)).value;
+            // R4-3 (OQ-47): a missing value is already check S1; the case stops without a second error.
+            if (value === undefined) {
+              this.halted = true;
+              return null;
+            }
             const ms = parseDate(value);
             if (ms === null) {
               return this.stopWithS3(step, `Expects a date in ${writtenRef(params.value)}, but its value is not a date.`);
@@ -657,13 +717,22 @@ class CaseRunner {
   private fakeOutput(node: FlowSpecNode, items: JsonObject[]): JsonObject[] {
     const mocks = (Object.hasOwn(this.testCase.mocks, node.key) ? this.testCase.mocks[node.key] : undefined) ?? [{}];
     const rows = mocks.map((mock) => asObject(mock as JsonValue));
+    let page = [rows[0] ?? {}];
     if (isReadNode(node)) {
       const sql = shortType(node.nodeType) === "googleSheets" ? null : parsedParams<SqlParams>(node);
       const count = sql !== null && sql.operation === "select" ? Math.min(sql.limit, 2) : 2;
-      const page = rows.slice(0, count);
-      return items.flatMap(() => page.map((row) => cloneJson(row)));
+      page = rows.slice(0, count);
     }
-    return items.map(() => cloneJson(rows[0] ?? {}));
+    const sizes = page.map((row) => JSON.stringify(row).length);
+    const out: JsonObject[] = [];
+    for (let index = 0; index < items.length; index += 1) {
+      this.guard();
+      for (const [row, size] of page.map((row, at) => [row, sizes[at]!] as const)) {
+        this.charge(size);
+        out.push(cloneJson(row));
+      }
+    }
+    return out;
   }
 }
 
@@ -675,9 +744,7 @@ class CaseRunner {
 export function simulate(spec: FlowSpec, testSpec: TestSpec, options: SimulateOptions = {}): SimulationResult {
   const branchHits = new Map<string, string[]>();
   const cases: CaseRecord[] = [];
-  const clock = options.clock;
-  const start = clock?.() ?? 0;
-  const deadline = clock === undefined ? null : () => clock() - start > MAX_RUN_MS;
+  const deadline = options.deadline ?? (options.clock === undefined ? null : createDeadline(options.clock));
   let error: RunError | null = null;
   try {
     const model = buildModel(spec);

@@ -4,6 +4,6 @@
  * (worker), the test route, and tests only.
  */
 export { simulate, type SimulateOptions, type SimulationResult } from "./run";
-export { buildTestSpec, branchOutputs, BASE_CASE_NAME } from "./test-spec";
+export { buildTestSpec, branchOutputs, BASE_CASE_NAME, type BuildTestSpecOptions } from "./test-spec";
 export { buildTestRun, dataPreview, type BuiltTestRun, type TestRunBody } from "./result";
-export { SIM_NOW, SIMULATOR_VERSION } from "./version";
+export { createDeadline, SIM_NOW, SIMULATOR_VERSION, type Deadline } from "./version";

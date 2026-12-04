@@ -86,11 +86,16 @@ describe("simulator: per-node behaviour", () => {
       node("keep", type("filter"), { conditions: [{ left: "{{ $json.n }}", op: "gt", right: 5 }], combine: "and" }, "Keep"),
     );
     const run = runCase(flow, { rows: ROWS.slice(0, 2) });
-    expect(stepOf(run, "keep")).toMatchObject({ itemsIn: 2, itemsOut: 1, branchesTaken: [] });
+    expect(stepOf(run, "keep")).toMatchObject({ itemsIn: 2, itemsOut: 1, branchesTaken: ["kept", "removed"] });
     expect(run.branches.map((branch) => [branch.outputLabel, branch.covered])).toEqual([
       ["kept", true],
       ["removed", true],
     ]);
+    // R4-1: only what happened is shown, never "none" for a filter that kept items.
+    const allKept = runCase(flow, { rows: ROWS.slice(1, 2) });
+    expect(stepOf(allKept, "keep").branchesTaken).toEqual(["kept"]);
+    const noneKept = runCase(flow, { rows: [{ n: 1 }] });
+    expect(stepOf(noneKept, "keep").branchesTaken).toEqual(["removed"]);
   });
 
   it("switch: each case, fallback, and dropped without fallback", () => {
@@ -164,6 +169,20 @@ describe("simulator: per-node behaviour", () => {
     const flow = withRows(node("all", type("aggregate"), { as: "rows" }, "All"));
     const step = outputItems(flow, { rows: ROWS }, "all")!;
     expect(step.firstOutput).toEqual([{ rows: ROWS }]);
+  });
+
+  it("dateTime: a missing value is S1 only (no second S3); the case stops there (R4-3, OQ-47)", () => {
+    const flow = spec(
+      [
+        MANUAL(),
+        node("when", "dateTime", { operation: "format", value: "{{ $json.d }}", format: "yyyy-MM-dd", as: "out" }, "When"),
+        node("after", "noOp", {}, "After"),
+      ],
+      chain("start", "when", "after"),
+    );
+    const run = runCase(flow, {});
+    expect(stepOf(run, "when").problems.map((problem) => problem.rule)).toEqual(["S1"]);
+    expect(stepOf(run, "after").status).toBe("not_reached");
   });
 
   it("dateTime: now, every format, and a non-date (S3)", () => {

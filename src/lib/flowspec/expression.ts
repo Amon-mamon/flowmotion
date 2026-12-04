@@ -28,9 +28,21 @@ const MAX_INDEX_DIGITS = 6;
 /** Property names that reach an object's prototype; never allowed in a path. */
 const FORBIDDEN_PROPERTIES: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
+/** Syntax tree of one accepted `{{ … }}` (walked by the simulator's evaluator, R4-10). */
+export type ExpressionPathSegment = string | number;
+export type ExpressionOperand =
+  | { kind: "ref"; node: string | null; path: ExpressionPathSegment[]; text: string }
+  | { kind: "literal"; value: string | number | boolean | null };
+export type ExpressionComparator = "==" | "!=" | ">" | ">=" | "<" | "<=";
+export interface ExpressionAst {
+  left: ExpressionOperand;
+  cmp: ExpressionComparator | null;
+  right: ExpressionOperand | null;
+}
+
 export type TemplateSegment =
   | { kind: "literal"; text: string }
-  | { kind: "expression"; text: string /* including the braces */; nodeRefs: string[] };
+  | { kind: "expression"; text: string /* including the braces */; nodeRefs: string[]; ast: ExpressionAst };
 
 /**
  * One reference inside an expression: `node` is the `$node["<label>"]` label
@@ -60,6 +72,9 @@ function isSpace(code: number): boolean {
   return code === 32 || code === 10;
 }
 
+/** Longest first, so `>=` is not read as `>`. */
+const COMPARATORS: readonly ExpressionComparator[] = ["==", "!=", ">=", "<=", ">", "<"];
+
 class Scanner {
   pos = 0;
   readonly nodeRefs: string[] = [];
@@ -68,6 +83,10 @@ class Scanner {
   pathHead: string | null = null;
   /** Whether the last operand parsed was a `$json` / `$node` reference. */
   lastWasRef = false;
+  /** Segments of the last path parsed. */
+  pathSegments: ExpressionPathSegment[] = [];
+  /** The last operand parsed. */
+  lastOperand: ExpressionOperand | null = null;
 
   constructor(readonly source: string) {}
 
@@ -127,6 +146,7 @@ class Scanner {
   path(): boolean {
     let segments = 0;
     this.pathHead = null;
+    this.pathSegments = [];
     for (;;) {
       const char = this.source[this.pos];
       if (char === ".") {
@@ -134,6 +154,7 @@ class Scanner {
         const name = this.fieldName();
         if (name === null || FORBIDDEN_PROPERTIES.has(name)) return false;
         if (segments === 0) this.pathHead = name;
+        this.pathSegments.push(name);
       } else if (char === "[") {
         this.pos += 1;
         const next = this.source[this.pos];
@@ -141,8 +162,11 @@ class Scanner {
           const key = this.string();
           if (key === null || FORBIDDEN_PROPERTIES.has(key)) return false;
           if (segments === 0) this.pathHead = key;
-        } else if (!this.digits(MAX_INDEX_DIGITS)) {
-          return false;
+          this.pathSegments.push(key);
+        } else {
+          const start = this.pos;
+          if (!this.digits(MAX_INDEX_DIGITS)) return false;
+          this.pathSegments.push(Number(this.source.slice(start, this.pos)));
         }
         if (!this.take("]")) return false;
       } else {
@@ -163,9 +187,12 @@ class Scanner {
 
   operand(): boolean {
     this.lastWasRef = this.source.startsWith("$json", this.pos) || this.source.startsWith("$node[", this.pos);
+    this.lastOperand = null;
+    const start = this.pos;
     if (this.take("$json")) {
       if (!this.path() || !this.boundary()) return false;
       this.refs.push({ node: null, head: this.pathHead });
+      this.lastOperand = { kind: "ref", node: null, path: this.pathSegments, text: this.source.slice(start, this.pos) };
       return true;
     }
     if (this.take("$node[")) {
@@ -175,26 +202,38 @@ class Scanner {
       if (!this.path() || !this.boundary()) return false;
       this.nodeRefs.push(label);
       this.refs.push({ node: label, head: this.pathHead });
+      this.lastOperand = { kind: "ref", node: label, path: this.pathSegments, text: this.source.slice(start, this.pos) };
       return true;
     }
     const char = this.source[this.pos];
-    if (char === '"' || char === "'") return this.string() !== null && this.boundary();
-    if (this.take("true") || this.take("false") || this.take("null")) return this.boundary();
+    if (char === '"' || char === "'") {
+      const value = this.string();
+      if (value === null || !this.boundary()) return false;
+      this.lastOperand = { kind: "literal", value };
+      return true;
+    }
+    for (const [word, value] of [["true", true], ["false", false], ["null", null]] as const) {
+      if (this.take(word)) {
+        if (!this.boundary()) return false;
+        this.lastOperand = { kind: "literal", value };
+        return true;
+      }
+    }
     // number := "-"? digits ( "." digits )?
-    const start = this.pos;
     if (this.source[this.pos] === "-") this.pos += 1;
     if (!this.digits(MAX_NUMBER_LENGTH)) return false;
     if (this.source[this.pos] === ".") {
       this.pos += 1;
       if (!this.digits(MAX_NUMBER_LENGTH)) return false;
     }
-    return this.pos - start <= MAX_NUMBER_LENGTH && this.boundary();
+    if (this.pos - start > MAX_NUMBER_LENGTH || !this.boundary()) return false;
+    this.lastOperand = { kind: "literal", value: Number(this.source.slice(start, this.pos)) };
+    return true;
   }
 
-  comparator(): boolean {
-    return (
-      this.take("==") || this.take("!=") || this.take(">=") || this.take("<=") || this.take(">") || this.take("<")
-    );
+  comparator(): ExpressionComparator | null {
+    for (const candidate of COMPARATORS) if (this.take(candidate)) return candidate;
+    return null;
   }
 }
 
@@ -204,22 +243,27 @@ export function parseExpression(source: string): ExpressionResult {
   return scanned === null ? { ok: false } : { ok: true, nodeRefs: scanned.nodeRefs };
 }
 
-function scanExpression(source: string): Scanner | null {
+function scanExpression(source: string): { nodeRefs: string[]; refs: ExpressionRef[]; ast: ExpressionAst } | null {
   const scanner = new Scanner(source);
   scanner.skipSpaces();
-  if (!scanner.operand()) return null;
+  if (!scanner.operand() || scanner.lastOperand === null) return null;
+  const left = scanner.lastOperand;
   const firstIsRef = scanner.lastWasRef;
   scanner.skipSpaces();
   // S3aR-2: a literal stands alone never; only inside a comparison.
   if (!firstIsRef && scanner.pos >= source.length) return null;
+  let cmp: ExpressionComparator | null = null;
+  let right: ExpressionOperand | null = null;
   if (scanner.pos < source.length) {
-    if (!scanner.comparator()) return null;
+    cmp = scanner.comparator();
+    if (cmp === null) return null;
     scanner.skipSpaces();
-    if (!scanner.operand()) return null;
+    if (!scanner.operand() || scanner.lastOperand === null) return null;
+    right = scanner.lastOperand;
     scanner.skipSpaces();
   }
   if (scanner.pos !== source.length) return null;
-  return scanner;
+  return { nodeRefs: scanner.nodeRefs, refs: scanner.refs, ast: { left, cmp, right } };
 }
 
 /**
@@ -249,7 +293,7 @@ export function parseTemplate(text: string): TemplateResult {
     const parsed = scanExpression(inner);
     if (parsed === null) return { ok: false };
     if (open > pos) segments.push({ kind: "literal", text: text.slice(pos, open) });
-    segments.push({ kind: "expression", text: text.slice(open, close + 2), nodeRefs: [...parsed.nodeRefs] });
+    segments.push({ kind: "expression", text: text.slice(open, close + 2), nodeRefs: [...parsed.nodeRefs], ast: parsed.ast });
     nodeRefs.push(...parsed.nodeRefs);
     refs.push(...parsed.refs);
     hasExpression = true;

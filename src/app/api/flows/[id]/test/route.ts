@@ -1,4 +1,4 @@
-import { buildTestRun, buildTestSpec, simulate } from "@/lib/simulator";
+import { buildTestRun, buildTestSpec, createDeadline, simulate } from "@/lib/simulator";
 import { audit } from "@/server/audit";
 import { requireSameOrigin, requireUser } from "@/server/auth";
 import { getFlowForUser } from "@/server/flows/data";
@@ -59,19 +59,23 @@ export const POST = withApi<{ id: string }>("flows.test", async (request, contex
     throw new ApiError("INTERNAL");
   }
 
+  // S4-1: one 5 s budget for building a missing TestSpec and running it.
+  const deadline = createDeadline(() => Date.now());
   let testSpec;
   if (storedTestSpec === null) {
     // Phase 3 flows (D-108): no payload field names are kept, so none are used.
-    testSpec = buildTestSpec(spec.data, []);
-    await storeTestSpecIfMissing(user.id, row.id, jsonValueSchema.parse(testSpec));
+    testSpec = buildTestSpec(spec.data, [], { deadline });
+    // A TestSpec cut short by the budget is used once but not stored; the next run builds it again.
+    if (!deadline.expired()) await storeTestSpecIfMissing(user.id, row.id, jsonValueSchema.parse(testSpec));
   } else {
     testSpec = storedTestSpec.data;
   }
 
-  const result = simulate(spec.data, testSpec, { clock: () => Date.now() });
+  const result = simulate(spec.data, testSpec, { deadline });
   if (result.error === "internal") logServerInfo("flow.test_failed", { flowId: row.id, code: "SIMULATOR_INTERNAL" });
   const built = buildTestRun({ spec: spec.data, testSpec, result, checklist: checklist.data, source: "user" });
   if (built.redacted > 0) logServerInfo("flow.test_redacted", { flowId: row.id, count: built.redacted });
+  if (built.droppedCases > 0) logServerInfo("flow.test_capped", { flowId: row.id, count: built.droppedCases });
 
   const { level, passed, source, simulatorVersion, ...results } = built.run;
   const inserted = await insertUserTestRun({

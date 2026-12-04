@@ -34,11 +34,12 @@ import {
   sampleValue,
   secondItem,
   setPath,
+  toSampleData,
   valueByName,
   type JsonObject,
   type Usage,
 } from "./sample";
-import { SIM_NOW } from "./version";
+import { SIM_NOW, type Deadline } from "./version";
 
 /**
  * `buildTestSpec(spec, payloadFields)` (docs/testing.md "TestSpec" and
@@ -432,7 +433,40 @@ function serializedBytes(value: unknown): number {
   return new TextEncoder().encode(JSON.stringify(value)).length;
 }
 
-export function buildTestSpec(spec: FlowSpec, payloadFields: readonly PayloadField[]): TestSpec {
+export interface BuildTestSpecOptions {
+  /**
+   * The shared 5 s budget (S4-1): every internal run uses it, and no new case
+   * is added once it is spent. Pass the same deadline to the final `simulate`.
+   * The cases built before it ran out are a prefix of the unlimited result.
+   */
+  deadline?: Deadline;
+}
+
+/** A TestSpec that `testSpecSchema` accepts, built from `cases` (R4-2): never throws. */
+function finalTestSpec(fields: PayloadField[], cases: TestCase[]): TestSpec {
+  const parsed = testSpecSchema.safeParse({ version: 1, payloadFields: fields, cases });
+  if (parsed.success) return parsed.data;
+  // Last resorts: the samples made valid; then the base case alone; then an empty base case.
+  const sanitize = (testCase: TestCase): TestCase => {
+    const mocks: Record<string, JsonObject[]> = {};
+    for (const [key, rows] of Object.entries(testCase.mocks)) {
+      mocks[key] = rows.map((row) => toSampleData(row as JsonObject) as JsonObject);
+    }
+    return { ...testCase, trigger: toSampleData(testCase.trigger as JsonObject) as JsonObject, mocks };
+  };
+  for (const attempt of [cases.map(sanitize), cases.slice(0, 1).map(sanitize)]) {
+    const retry = testSpecSchema.safeParse({ version: 1, payloadFields: fields, cases: attempt });
+    if (retry.success) return retry.data;
+  }
+  return { version: 1, payloadFields: [], cases: [{ id: "case-1", name: BASE_CASE_NAME, target: null, trigger: {}, mocks: {} }] };
+}
+
+export function buildTestSpec(
+  spec: FlowSpec,
+  payloadFields: readonly PayloadField[],
+  options: BuildTestSpecOptions = {},
+): TestSpec {
+  const { deadline } = options;
   const builder = new Builder(spec, payloadFields);
   builder.collectDemands();
   const base = builder.baseSample();
@@ -442,7 +476,7 @@ export function buildTestSpec(spec: FlowSpec, payloadFields: readonly PayloadFie
 
   const covered = new Set<string>();
   const record = (testCase: TestCase) => {
-    const result = simulate(spec, { version: 1, payloadFields: fields, cases: [testCase] });
+    const result = simulate(spec, { version: 1, payloadFields: fields, cases: [testCase] }, { deadline });
     for (const key of result.branchHits.keys()) covered.add(key);
   };
   record(cases[0]!);
@@ -450,7 +484,7 @@ export function buildTestSpec(spec: FlowSpec, payloadFields: readonly PayloadFie
   for (const key of builder.model.order) {
     const node = builder.model.byKey.get(key)!;
     for (const { output, label } of branchOutputs(node)) {
-      if (cases.length >= MAX_TEST_CASES) break;
+      if (cases.length >= MAX_TEST_CASES || deadline?.expired() === true) break;
       if (covered.has(`${node.key}:${output}`)) continue;
       const variant = builder.target(base, node, output);
       if (variant === null) continue;
@@ -460,13 +494,10 @@ export function buildTestSpec(spec: FlowSpec, payloadFields: readonly PayloadFie
     }
   }
 
-  let testSpec: TestSpec = { version: 1, payloadFields: fields, cases };
-  while (testSpec.cases.length > 1 && serializedBytes(testSpec) > MAX_TESTSPEC_BYTES) {
-    testSpec = { ...testSpec, cases: testSpec.cases.slice(0, -1) };
+  let kept = cases;
+  while (kept.length > 1 && serializedBytes({ version: 1, payloadFields: fields, cases: kept }) > MAX_TESTSPEC_BYTES) {
+    kept = kept.slice(0, -1);
   }
-  // A sample the schema refuses (should not happen) falls back to the base case alone.
-  const parsed = testSpecSchema.safeParse(testSpec);
-  if (parsed.success) return parsed.data;
-  return testSpecSchema.parse({ version: 1, payloadFields: fields, cases: [cases[0]] });
+  return finalTestSpec(fields, kept);
 }
 

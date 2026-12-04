@@ -169,6 +169,35 @@ describe("POST /api/flows/:id/test", () => {
     expect(m.audit).not.toHaveBeenCalled();
   });
 
+  it("R4-2: a ready deep-path flow (httpRequest → splitOut → splitOut a.b.c.d.e.f) gets a run, never a 500", async () => {
+    const checked = checkFlowSpec({
+      version: 1,
+      name: "Deep rows",
+      description: "Reads nested rows from the app.",
+      nodes: [
+        { key: "start", nodeType: "n8n-nodes-base.manualTrigger", label: "Start", params: {} },
+        { key: "fetch", nodeType: "n8n-nodes-base.httpRequest", label: "Fetch", params: { method: "GET", baseUrl: "YOUR_APP_URL", path: "/rows" } },
+        { key: "rows", nodeType: "n8n-nodes-base.splitOut", label: "Rows", params: { field: "items" } },
+        { key: "list", nodeType: "n8n-nodes-base.splitOut", label: "List", params: { field: "a.b.c.d.e.f" } },
+      ],
+      edges: [
+        { from: "start", to: "fetch" },
+        { from: "fetch", to: "rows" },
+        { from: "rows", to: "list" },
+      ],
+    });
+    if (!checked.ok) throw new Error("deep fixture must pass");
+    const compiled = compileFlow(checked.spec);
+    Object.assign(state.tables.flows![0]!, {
+      flow_spec: structuredClone(checked.spec),
+      n8n_json: structuredClone(compiled.workflow),
+      setup_checklist: structuredClone(compiled.checklist),
+    });
+    const response = await POST(post(FLOW), ctx(FLOW));
+    expect(response.status).toBe(201);
+    expect(testSpecSchema.safeParse(state.tables.flows![0]!.test_spec).success).toBe(true);
+  });
+
   it("no session → 401 before anything else", async () => {
     m.getUser.mockResolvedValue({ data: { user: null }, error: null });
     expect((await POST(post(FLOW), ctx(FLOW))).status).toBe(401);
@@ -185,11 +214,17 @@ describe("POST /api/flows/:id/test", () => {
     expect((await POST(post(FLOW), ctx(FLOW))).status).toBe(500);
   });
 
-  it("retention keeps the newest 10 runs of the flow (other flows untouched)", async () => {
+  it("retention keeps exactly the newest 10 runs of the flow (other flows untouched)", async () => {
     state.tables.flow_test_runs!.push({ id: "00000000-0000-4000-8000-0000000000bb", flow_id: FLOW_B, user_id: USER_B, created_at: "2026-01-01T00:00:00.000Z" });
-    for (let index = 0; index < 12; index += 1) await POST(post(FLOW), ctx(FLOW));
+    const ids: string[] = [];
+    for (let index = 0; index < 12; index += 1) {
+      const parsed = testRunResponseSchema.parse((await body(await POST(post(FLOW), ctx(FLOW)))).data);
+      ids.push(parsed.testRun!.id);
+    }
     const mine = state.tables.flow_test_runs!.filter((row) => row.flow_id === FLOW);
     expect(mine).toHaveLength(10);
+    // R4-8: the survivors are the last 10 inserted, not any 10.
+    expect(mine.map((row) => row.id).sort()).toEqual(ids.slice(2).sort());
     expect(state.tables.flow_test_runs!.filter((row) => row.flow_id === FLOW_B)).toHaveLength(1);
   });
 });
