@@ -34,3 +34,6 @@ documents/
 
 # Local Deno check cache (npm run check:worker-deno)
 deno.lock
+
+# Local vitest junit output
+.vitest/

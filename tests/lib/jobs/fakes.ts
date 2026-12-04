@@ -16,11 +16,13 @@ import type {
   ProjectPatch,
   ProjectRef,
   RecommendationInsert,
+  TestRunInsert,
   TreeBlobEntry,
   UsageEventInsert,
   WorkerDb,
   WorkerGitHub,
 } from "@/lib/jobs/types";
+import { TEST_RUNS_KEPT } from "@/lib/jobs/types";
 import type { MaskedFinding } from "@/lib/security/secret-scanner";
 import type { AutomationCategory, HowItWorks } from "@/schemas/recommendation";
 
@@ -311,6 +313,18 @@ export class FakeWorkerDb implements WorkerDb {
     this.flowUpdates.push(structuredClone(patch));
     Object.assign(row, structuredClone(patch));
     return true;
+  }
+
+  /** Phase 4: every inserted test run, in order (retention keeps the newest 10 per flow). */
+  testRuns: TestRunInsert[] = [];
+  failTestRunInsert = false;
+
+  async insertTestRun(row: TestRunInsert): Promise<void> {
+    if (this.failTestRunInsert) throw new Error("flow_test_runs insert failed: 08006");
+    this.testRuns.push(structuredClone(row));
+    const forFlow = this.testRuns.filter((item) => item.flowId === row.flowId);
+    const drop = new Set(forFlow.slice(0, Math.max(0, forFlow.length - TEST_RUNS_KEPT)));
+    this.testRuns = this.testRuns.filter((item) => !drop.has(item));
   }
 }
 

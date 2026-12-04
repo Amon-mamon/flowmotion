@@ -74,7 +74,6 @@ export function deriveFlowSpecDraft(prompt: string): Record<string, unknown> {
             params: {},
             ...(sourceFiles.length > 0 ? { sourceFiles } : {}),
           };
-  const payload = facts.trigger === "webhook" ? { body: { id: "evt_1" } } : {};
   return {
     version: 1,
     name: "Team notification",
@@ -99,16 +98,6 @@ export function deriveFlowSpecDraft(prompt: string): Record<string, unknown> {
       { from: trigger.key, to: "summary" },
       { from: "summary", to: "notify" },
     ],
-    tests: {
-      cases: [
-        {
-          name: "Happy path",
-          trigger: { kind: facts.trigger, payload },
-          mocks: { notify: { ok: true } },
-          expect: { reachedNodes: [trigger.key, "summary", "notify"] },
-        },
-      ],
-    },
   };
 }
 

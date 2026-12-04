@@ -12,7 +12,8 @@ export type AuditAction =
   | "project.delete"
   | "analysis.start"
   | "flow.generate"
-  | "flow.export";
+  | "flow.export"
+  | "flow.test";
 
 /**
  * Appends an audit_log row. Writes go through the service role (clients have

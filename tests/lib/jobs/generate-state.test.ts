@@ -15,6 +15,9 @@ describe("generateStateSchema", () => {
       modelCalls: 0,
       lastProviderFailure: false,
       feedback: [],
+      // Phase 4 defaults (G1, G3): jobs queued before Phase 4 still parse.
+      payloadFields: [],
+      finalDraft: false,
     });
   });
 

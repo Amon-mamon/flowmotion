@@ -205,6 +205,7 @@ const flow = (id: string, overrides: Record<string, unknown> = {}) => ({
 
 function seed(options: { syncedAt?: string | null; lastCommit?: string | null; installation?: string | null; repoName?: string } = {}) {
   state.tables = {
+    flow_test_runs: [],
     github_installations: [
       {
         id: INSTALL_A,
@@ -556,6 +557,76 @@ describe("GET /api/flows", () => {
   });
 });
 
+describe("Phase 4: test run summaries on the read routes (D-108)", () => {
+  const RUN_ID = "a4000000-0000-4000-8000-000000000001";
+  const runRow = (id: string, flowId: string, createdAt: string, level: "valid" | "simulated", passed: boolean, userId = USER_A) => ({
+    id,
+    flow_id: flowId,
+    user_id: userId,
+    level,
+    passed,
+    source: "user",
+    simulator_version: "1",
+    created_at: createdAt,
+    results: {
+      error: null,
+      caseCount: 2,
+      failedCaseCount: passed ? 0 : 1,
+      coverage: { covered: level === "simulated" ? 2 : 1, total: 2 },
+      problemCount: passed ? 0 : 1,
+      warningCount: 0,
+      cases: [],
+      branches: [],
+      expectedSetup: { credentials: [], placeholders: [] },
+    },
+  });
+
+  it("FlowDetail.latestTestRun is the extended summary of the newest run", async () => {
+    state.tables.flows = [flow(FLOW_READY)];
+    state.tables.flow_test_runs = [
+      runRow("a4000000-0000-4000-8000-000000000000", FLOW_READY, "2026-12-04T09:00:00+00:00", "valid", false),
+      runRow(RUN_ID, FLOW_READY, "2026-12-04T10:00:00+00:00", "simulated", true),
+    ];
+    const detail = flowDetailSchema.parse((await json(await getFlow(get(`/api/flows/${FLOW_READY}`), ctx(FLOW_READY)))).data);
+    expect(detail.latestTestRun).toEqual({
+      id: RUN_ID,
+      level: "simulated",
+      passed: true,
+      createdAt: "2026-12-04T10:00:00.000Z",
+      source: "user",
+      error: null,
+      caseCount: 2,
+      failedCaseCount: 0,
+      coverage: { covered: 2, total: 2 },
+      problemCount: 0,
+      warningCount: 0,
+    });
+  });
+
+  it("GET /api/flows fills testLevel / testPassed from the newest run per flow in one query", async () => {
+    const OTHER = "f1000000-0000-4000-8000-000000000003";
+    state.tables.flows = [
+      flow(FLOW_READY),
+      flow(OTHER, { created_at: "2026-11-26T10:00:00+00:00" }),
+      flow(FLOW_GEN, { status: "generating", created_at: "2026-11-25T10:00:00+00:00" }),
+    ];
+    state.tables.flow_test_runs = [
+      runRow("a4000000-0000-4000-8000-000000000002", FLOW_READY, "2026-12-04T09:00:00+00:00", "simulated", true),
+      runRow("a4000000-0000-4000-8000-000000000003", FLOW_READY, "2026-12-04T10:00:00+00:00", "valid", false),
+      runRow("a4000000-0000-4000-8000-000000000004", FLOW_GEN, "2026-12-04T10:00:00+00:00", "valid", true),
+      runRow("a4000000-0000-4000-8000-000000000005", FLOW_B, "2026-12-04T10:00:00+00:00", "simulated", true, USER_B),
+    ];
+    state.order = [];
+    const { flows } = flowsResponseSchema.parse((await json(await listFlows(get("/api/flows"), ctx("")))).data);
+    expect(flows.map((item) => [item.id, item.testLevel, item.testPassed])).toEqual([
+      [FLOW_READY, "valid", false],
+      [OTHER, null, null],
+      [FLOW_GEN, null, true],
+    ]);
+    expect(state.order.filter((step) => step === "select:flow_test_runs")).toHaveLength(1);
+  });
+});
+
 describe("GET /api/flows/:id", () => {
   it("ready flow → FlowDetail built from the stored spec; positions equal the compiler layout; no raw spec / tests / n8n_json", async () => {
     state.tables.flows = [flow(FLOW_READY)];
@@ -764,12 +835,14 @@ describe("Phase 3c read paths (contract section 11 'Phase 3c' items 7-8)", () =>
       code: "STORED_FLOW_UNREADABLE",
     });
     expect(m.logInfo.mock.calls.filter(([scope]) => scope === "flows.list")).toHaveLength(1);
-    // Same four queries as before Phase 3c: flows, recommendations, analyses, projects.
+    // Same four queries as before Phase 3c (flows, recommendations, analyses, projects) plus
+    // Phase 4's single flow_test_runs query for every listed flow (never one per row).
     expect(state.order.filter((step) => step.startsWith("select:"))).toEqual([
       "select:flows",
       "select:recommendations",
       "select:analyses",
       "select:projects",
+      "select:flow_test_runs",
     ]);
   });
 

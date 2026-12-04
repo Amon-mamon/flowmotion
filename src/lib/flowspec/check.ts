@@ -10,7 +10,6 @@ import { scanFindsSecret } from "@/lib/security/scan-render";
 import {
   MAX_FLOW_NODES,
   MAX_FLOWSPEC_BYTES,
-  legacyTestSpecSchema,
   type FlowSpec,
   type FlowSpecDraft,
 } from "@/schemas/flowspec";
@@ -33,12 +32,6 @@ export type CheckFlowSpecResult = { ok: true; spec: FlowSpec } | { ok: false; er
 
 const WEBHOOK_TYPE = `${NODE_TYPE_PREFIX}webhook`;
 const RESPOND_TYPE = `${NODE_TYPE_PREFIX}respondToWebhook`;
-
-const TRIGGER_KINDS: Readonly<Record<string, "manual" | "webhook" | "schedule">> = {
-  [`${NODE_TYPE_PREFIX}manualTrigger`]: "manual",
-  [WEBHOOK_TYPE]: "webhook",
-  [`${NODE_TYPE_PREFIX}scheduleTrigger`]: "schedule",
-};
 
 /**
  * F13 (BUG-1, D-91): the first path segments n8n's webhook node output has.
@@ -234,27 +227,8 @@ export function checkFlowSpec(draft: FlowSpecDraft): CheckFlowSpecResult {
   if (wantsResponder && responders.length === 0) errors.push({ rule: "F10", nodeKey: trigger.key });
   if (!wantsResponder) for (const node of responders) errors.push({ rule: "F10", nodeKey: node.key });
 
-  // F11: the legacy TestSpec shape (Phase 3; retired in Phase 4 B7, D-102).
-  const tests = legacyTestSpecSchema.safeParse(draft.tests);
-  if (!tests.success || tests.data.cases.length === 0) {
-    errors.push({ rule: "F11" });
-  } else {
-    const triggerKind = trigger === undefined ? undefined : TRIGGER_KINDS[trigger.nodeType];
-    const valid = tests.data.cases.every((testCase) => {
-      const named = [
-        ...Object.keys(testCase.mocks),
-        ...Object.keys(testCase.expect.outputs ?? {}),
-        ...testCase.expect.reachedNodes,
-        ...(testCase.expect.notReachedNodes ?? []),
-      ];
-      return (
-        testCase.trigger.kind === triggerKind &&
-        testCase.expect.reachedNodes.length > 0 &&
-        named.every((key) => byKey.has(key))
-      );
-    });
-    if (!valid) errors.push({ rule: "F11" });
-  }
+  // F11 (the model-written tests) is retired from Phase 4 (D-102): `tests`
+  // is optional, never read, and dropped by parseFlowSpecDraft before Zod.
 
   if (errors.length > 0) return { ok: false, errors: sortErrors(errors) };
   return { ok: true, spec };

@@ -247,6 +247,7 @@ describe("caps on the S3c-3 worst cases (B2, D-78)", () => {
         setup_checklist: compiled.checklist,
         catalog_version: "1",
         n8n_version: "1",
+        test_spec: null,
       },
       {
         analysisId: "44444444-4444-4444-8444-444444444441",

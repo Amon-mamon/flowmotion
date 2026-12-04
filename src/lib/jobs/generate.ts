@@ -3,6 +3,7 @@ import { ModelProviderError, type AnalysisModel } from "@/lib/analysis/model/typ
 import { CompileError, compileFlow } from "@/lib/compiler";
 import { buildGenerationPrompt, GENERATION_MAX_OUTPUT_TOKENS } from "@/lib/generation/prompt";
 import { dedupeFeedback, feedbackAt, parseFlowSpecDraft } from "@/lib/generation/parse";
+import { extractPayloadFields } from "@/lib/generation/payload-fields";
 import { GitHubApiError } from "@/lib/github/errors";
 import { AI_MAX_ATTEMPTS, StepAbortedError, decodeText, type AiFailureReason } from "@/lib/jobs/analyze";
 import { StepError, accessLost, toStepError } from "@/lib/jobs/errors";
@@ -23,6 +24,7 @@ import { CATALOG_VERSION, N8N_VERSION } from "@/lib/n8n-catalog/version";
 import { classifyPath } from "@/lib/security/path-policy";
 import { scan } from "@/lib/security/secret-scanner";
 import { detectServices, parseStoredSignals } from "@/lib/services/detect";
+import { buildTestRun, buildTestSpec, simulate, type SimulationResult } from "@/lib/simulator";
 import { assertExportSafe, ExportNotSafeError, validateWorkflow } from "@/lib/validator";
 import { signalSchema, type Signal } from "@/schemas/analysis";
 import type { JobErrorCode } from "@/schemas/api";
@@ -30,7 +32,7 @@ import { jsonValueSchema, setupChecklistSchema } from "@/schemas/flow";
 
 /**
  * Generation job steps (contract section 4, Phase 3b; D-40, D-59):
- * `context` → `ai` → `compile` → `validate` → `persist`. Each step is
+ * `context` → `ai` → `compile` → `validate` → `simulate` (Phase 4) → `persist`. Each step is
  * idempotent: it reads the parsed `GenerateState`, does one unit of work, and
  * returns the next step with the new state. Repo text is scanned and redacted
  * in the `context` step before anything is written to `jobs.state`. At most 3
@@ -174,13 +176,16 @@ export async function stepContext(ctx: GenerateStepContext): Promise<GenerateOut
       modelCalls: 0,
       lastProviderFailure: false,
       feedback: [],
+      // G1 (P1): field names only, from the redacted snippets.
+      payloadFields: extractPayloadFields(snippets),
+      finalDraft: false,
     },
   };
 }
 
 // --- ai -----------------------------------------------------------------------------
 
-/** Back to `ai` with feedback; drafts and compile output are dropped. */
+/** Back to `ai` with feedback; drafts, compile output and the TestSpec are dropped (`bestValid` is kept). */
 function backToAi(state: GenerateState, feedback: readonly FeedbackEntry[]): GenerateOutcome {
   const next: GenerateState = {
     snippets: state.snippets,
@@ -189,16 +194,50 @@ function backToAi(state: GenerateState, feedback: readonly FeedbackEntry[]): Gen
     modelCalls: state.modelCalls,
     lastProviderFailure: false,
     feedback: dedupeFeedback(feedback),
+    payloadFields: state.payloadFields,
+    finalDraft: false,
+    ...(state.bestValid === undefined ? {} : { bestValid: state.bestValid }),
   };
   return { kind: "next", step: "ai", state: next };
+}
+
+/**
+ * G3 (D-103): instead of ending the flow `failed`, continue with the most
+ * recent draft that passed the validator; no model call, never back to `ai`.
+ * null when there is no such draft.
+ */
+function fallbackToBestValid(ctx: GenerateStepContext, state: GenerateState, code: JobErrorCode): GenerateOutcome | null {
+  if (state.bestValid === undefined) return null;
+  ctx.deps.log?.("generate.fallback", { jobId: ctx.jobId, flowId: ctx.flow.id, code, modelCalls: state.modelCalls });
+  return {
+    kind: "next",
+    step: "compile",
+    state: {
+      snippets: state.snippets,
+      signals: state.signals,
+      services: state.services,
+      modelCalls: state.modelCalls,
+      lastProviderFailure: state.lastProviderFailure,
+      feedback: [],
+      payloadFields: state.payloadFields,
+      bestValid: state.bestValid,
+      finalDraft: true,
+      spec: state.bestValid,
+    },
+  };
+}
+
+/** Ends the flow with `code`, unless G3 continues with `bestValid`. */
+function endOrFallback(ctx: GenerateStepContext, state: GenerateState, code: JobErrorCode): GenerateOutcome {
+  return fallbackToBestValid(ctx, state, code) ?? { kind: "end", errorCode: code };
 }
 
 /** `ai`: at most 3 started calls per flow; the counter is written before each call. */
 export async function stepGenerateAi(ctx: GenerateStepContext): Promise<GenerateOutcome> {
   const { deps, state } = ctx;
-  if (deps.model === null) return { kind: "end", errorCode: "AI_DISABLED" };
+  if (deps.model === null) return endOrFallback(ctx, state, "AI_DISABLED");
   if (state.modelCalls >= GENERATE_MAX_MODEL_CALLS) {
-    return { kind: "end", errorCode: state.lastProviderFailure ? "AI_UNAVAILABLE" : "GENERATION_EXHAUSTED" };
+    return endOrFallback(ctx, state, state.lastProviderFailure ? "AI_UNAVAILABLE" : "GENERATION_EXHAUSTED");
   }
   // Count the call before it starts (one updateJob, lock held), so a timeout
   // or a crash still counts. Until a response arrives the call counts as a
@@ -258,7 +297,11 @@ async function runGenerationCall(
     if (ctx.signal.aborted) throw new StepAbortedError();
     if (error instanceof ModelProviderError) {
       logFailure(error.reason, error.status);
-      throw new StepError("AI_UNAVAILABLE", error.retryable && ctx.attempts < AI_MAX_ATTEMPTS, "model call failed");
+      const retryable = error.retryable && ctx.attempts < AI_MAX_ATTEMPTS;
+      // G3: a failure that would end the flow continues with `bestValid` when there is one.
+      const fallback = retryable ? null : fallbackToBestValid(ctx, state, "AI_UNAVAILABLE");
+      if (fallback !== null) return fallback;
+      throw new StepError("AI_UNAVAILABLE", retryable, "model call failed");
     }
     logFailure("internal", null);
     throw new StepError("INTERNAL", ctx.attempts < AI_MAX_ATTEMPTS, "model call failed");
@@ -294,6 +337,9 @@ async function runGenerationCall(
       modelCalls: state.modelCalls,
       lastProviderFailure: false,
       feedback: [],
+      payloadFields: state.payloadFields,
+      finalDraft: false,
+      ...(state.bestValid === undefined ? {} : { bestValid: state.bestValid }),
       spec: parsed.spec,
     },
   };
@@ -351,8 +397,11 @@ export async function stepValidate(ctx: GenerateStepContext): Promise<GenerateOu
   }
   if (feedback.length === 0) {
     assertActive(ctx);
-    return { kind: "next", step: "persist", state };
+    // G4: this draft passed the validator; it is the fallback from now on.
+    return { kind: "next", step: "simulate", state: { ...state, bestValid: state.spec } };
   }
+  // `bestValid` passed this validator before; failing now is our bug, not the model's.
+  if (state.finalDraft) return { kind: "end", errorCode: "INTERNAL" };
   const entries = dedupeFeedback(feedback);
   deps.log?.("flow.validation_failed", {
     jobId: ctx.jobId,
@@ -365,6 +414,56 @@ export async function stepValidate(ctx: GenerateStepContext): Promise<GenerateOu
   });
   return backToAi(state, entries);
 }
+
+// --- simulate (Phase 4, G4) -------------------------------------------------------
+
+/** Rules of a simulation that go back to the model (D-104): errors S1 and S3 only. */
+const SIMULATION_FEEDBACK_RULES: ReadonlySet<string> = new Set(["S1", "S3"]);
+
+/** S1 / S3 errors of a run as feedback: rule plus the node's 1-based position in the draft (D-64). */
+export function simulationFeedback(result: SimulationResult, nodeKeys: readonly string[]): FeedbackEntry[] {
+  const feedback: FeedbackEntry[] = [];
+  for (const record of result.cases) {
+    for (const [key, step] of record.steps) {
+      for (const problem of step.problems) {
+        if (!SIMULATION_FEEDBACK_RULES.has(problem.rule)) continue;
+        const index = nodeKeys.indexOf(key);
+        feedback.push(feedbackAt(problem.rule as "S1" | "S3", index < 0 ? undefined : index));
+      }
+    }
+  }
+  return dedupeFeedback(feedback);
+}
+
+/**
+ * `simulate`: builds the TestSpec from the checked spec and the payload field
+ * names, runs the simulator, and stores the TestSpec. Errors S1 / S3 go back
+ * to `ai` while calls remain and this is not the final draft; everything
+ * else (uncovered branches, S2 warnings, run errors) advances to `persist`.
+ */
+export async function stepSimulate(ctx: GenerateStepContext): Promise<GenerateOutcome> {
+  const { deps, state } = ctx;
+  if (state.spec === undefined || state.n8nJson === undefined || state.checklist === undefined) {
+    return backToAi(state, []);
+  }
+  const testSpec = buildTestSpec(state.spec, state.payloadFields);
+  const result = simulate(state.spec, testSpec, { clock: () => deps.now().getTime() });
+  assertActive(ctx);
+  const next: GenerateState = { ...state, testSpec };
+  const feedback = simulationFeedback(result, state.spec.nodes.map((node) => node.key));
+  if (feedback.length > 0 && !state.finalDraft && state.modelCalls < GENERATE_MAX_MODEL_CALLS) {
+    deps.log?.("flow.simulation_failed", {
+      jobId: ctx.jobId,
+      flowId: ctx.flow.id,
+      rules: feedback.map((entry) => entry.rule).join(","),
+      nodes: feedback.map((entry) => entry.node ?? "").filter((node) => node !== "").join(","),
+    });
+    return backToAi(next, feedback);
+  }
+  return { kind: "next", step: "persist", state: next };
+}
+
+// --- persist ------------------------------------------------------------------------
 
 /** JSON text with object keys sorted, for order-insensitive deep equality of JSON values. */
 function canonicalJson(value: unknown): string {
@@ -421,10 +520,32 @@ export async function stepPersist(ctx: GenerateStepContext): Promise<GenerateOut
   if (spec === undefined || n8nJson === undefined || checklist === undefined) {
     return backToAi(state, []);
   }
+  // A job that reached `persist` before Phase 4 has no TestSpec yet: simulate first.
+  if (state.testSpec === undefined) return { kind: "next", step: "simulate", state };
   if (!persistedOutputHolds({ ...state, spec, n8nJson, checklist })) {
     deps.log?.("flow.persist_mismatch", { jobId: ctx.jobId, flowId: ctx.flow.id });
     return { kind: "end", errorCode: "INTERNAL" };
   }
+  // G5: the TestSpec is rebuilt and must equal the stored one; the run is re-done here.
+  const testSpec = buildTestSpec(spec, state.payloadFields);
+  if (canonicalJson(testSpec) !== canonicalJson(state.testSpec)) {
+    deps.log?.("flow.persist_mismatch", { jobId: ctx.jobId, flowId: ctx.flow.id });
+    return { kind: "end", errorCode: "INTERNAL" };
+  }
+  const result = simulate(spec, testSpec, { clock: () => deps.now().getTime() });
+  const built = buildTestRun({ spec, testSpec, result, checklist, source: "generation" });
+  if (built.redacted > 0) deps.log?.("flow.test_redacted", { flowId: ctx.flow.id, count: built.redacted });
+  const { level, passed, source, simulatorVersion, ...results } = built.run;
+  assertActive(ctx);
+  await deps.db.insertTestRun({
+    flowId: ctx.flow.id,
+    userId: ctx.flow.user_id,
+    level,
+    passed,
+    source,
+    simulatorVersion,
+    results: jsonValueSchema.parse(results),
+  });
   assertActive(ctx);
   const updated = await deps.db.updateGeneratingFlow(ctx.flow.id, {
     name: spec.name,
@@ -433,6 +554,7 @@ export async function stepPersist(ctx: GenerateStepContext): Promise<GenerateOut
     setup_checklist: checklist,
     catalog_version: CATALOG_VERSION,
     n8n_version: N8N_VERSION,
+    test_spec: jsonValueSchema.parse(testSpec),
     status: "ready",
     error_code: null,
   });
@@ -445,6 +567,7 @@ export async function runGenerateStep(ctx: GenerateStepContext, step: string): P
   if (step === "ai") return stepGenerateAi(ctx);
   if (step === "compile") return stepCompile(ctx);
   if (step === "validate") return stepValidate(ctx);
+  if (step === "simulate") return stepSimulate(ctx);
   if (step === "persist") return stepPersist(ctx);
   throw new StepError("INTERNAL", false, "unknown step");
 }

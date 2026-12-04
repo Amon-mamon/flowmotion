@@ -67,9 +67,7 @@ const SHAPE = [
   '  "nodes": [ { "key": string (^[a-z][a-z0-9_]{0,39}$, unique), "nodeType": full type from <node_reference> (for example "n8n-nodes-base.slack"),',
   '               "label": string (^[A-Za-z0-9][A-Za-z0-9 _-]{0,59}$, unique ignoring case), "params": object (exactly as <node_reference> says),',
   '               "sourceFiles"?: string[] (only paths listed in the recommendation\'s source_files), "notes"?: string (plain text, at most 300 chars) } ],',
-  '  "edges": [ { "from": node key, "to": node key, "output"?: integer (IF: 0 true, 1 false; switch: case index, fallback last; splitInBatches: 0 done, 1 loop), "input"?: integer (merge input) } ],',
-  '  "tests": { "cases": [ { "name": string, "trigger": { "kind": "manual" | "webhook" | "schedule" (same as the trigger node), "payload": JSON },',
-  '                          "mocks": { <node key>: JSON }, "expect": { "reachedNodes": [node keys, not empty], "notReachedNodes"?: [node keys], "outputs"?: { <node key>: JSON } } } ] } }',
+  '  "edges": [ { "from": node key, "to": node key, "output"?: integer (IF: 0 true, 1 false; switch: case index, fallback last; splitInBatches: 0 done, 1 loop), "input"?: integer (merge input) } ] }',
 ].join("\n");
 
 const VALUE_TYPES = [
@@ -94,9 +92,10 @@ const FLOWSPEC_RULES_TEXT = [
   "F6 no cycles, except a loop that leaves splitInBatches by output 1 and returns to its input.",
   "F7 params match the node's schema exactly. F8 every text follows the text and expression rules. F9 no secrets or credentials anywhere.",
   'F10 respondToWebhook only when the trigger is a webhook with respond "respondNode", and such a webhook flow has at least one respondToWebhook.',
-  "F11 tests: at least one case, trigger.kind equals the trigger node's kind, every key in mocks/expect is a node key, reachedNodes not empty.",
   "F12 the FlowSpec JSON is at most 256 KB.",
   "F13 On the node directly after the webhook, payload fields are $json.body.<field>; never $json.<field>. Webhook output has only body, headers, params, query, webhookUrl and executionMode, so every $json path there (and every $node[\"<webhook label>\"].json path anywhere) starts with one of them. After any other node (for example set), use the fields that node outputs.",
+  // Phase 4 (contract section 11 "Phase 4" G2): exact sentence.
+  "Every field a step reads must exist on the data that step receives: after the webhook use $json.body.<field>; after a Set node with keepOtherFields false only the fields it sets exist; after Rename Keys use the new name.",
 ].join("\n");
 
 /** Phase 3d (D-95, contract section 11 "Phase 3d" G4): the exact generation rule. */
@@ -117,7 +116,7 @@ export const FEEDBACK_HINTS: Readonly<Record<FeedbackRule, string>> = {
   F8: "text or expression rule broken",
   F9: "a secret-like value is present",
   F10: "respondToWebhook / webhook respond mismatch",
-  F11: "tests do not match the flow",
+  F11: "tests do not match the flow" /* retired in Phase 4 (D-102); no code produces it */,
   F12: "output too large",
   F13: "webhook payload fields are $json.body.<field>, never $json.<field>",
   V1: "export shape",

@@ -22,6 +22,7 @@ import {
   type FlowSizeInfo,
   type SetupChecklist,
 } from "@/schemas/flow";
+import type { TestRunSummary } from "@/schemas/test-run";
 import { flowSpecSchema, type FlowSpec } from "@/schemas/flowspec";
 import {
   serviceReadinessSchema,
@@ -112,6 +113,7 @@ export function buildFlowDetail(
   row: FlowDetailRow,
   links: FlowLinks,
   detected: readonly DetectedService[] = [],
+  latestTestRun: TestRunSummary | null = null,
 ): FlowDetail {
   const parsedSpec = row.flow_spec === null ? null : flowSpecSchema.safeParse(row.flow_spec);
   const spec = parsedSpec?.success === true ? parsedSpec.data : null;
@@ -165,8 +167,8 @@ export function buildFlowDetail(
     nodes: drawn?.nodes ?? [],
     edges: drawn?.edges ?? [],
     checklist,
-    // TEMPORARY (Phase 4 B1): safe default until B8 reads the newest flow_test_runs row.
-    latestTestRun: null,
+    // Phase 4 (D-108): the extended summary of the newest run; null when there is none.
+    latestTestRun,
     createdAt: toIso(row.created_at),
     category: links.category,
     size,

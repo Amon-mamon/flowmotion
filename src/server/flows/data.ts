@@ -7,6 +7,7 @@ import { parseStoredSignals } from "@/lib/services/detect";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { toIso, type NewestFlow } from "@/server/db-rows";
+import { latestTestTags } from "@/server/flows/test-runs";
 import { ApiError } from "@/server/http";
 import { logServerInfo } from "@/server/log";
 import type { Signal } from "@/schemas/analysis";
@@ -33,7 +34,7 @@ export const FLOWS_LIST_LIMIT = 20;
 const timestamp = z.string();
 
 export const FLOW_SUMMARY_COLUMNS = "id, user_id, recommendation_id, name, status, error_code, created_at";
-export const FLOW_DETAIL_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec, n8n_json, setup_checklist, catalog_version, n8n_version`;
+export const FLOW_DETAIL_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec, n8n_json, setup_checklist, catalog_version, n8n_version, test_spec`;
 /** GET /api/flows also reads `flow_spec` to compute `size` for ready flows (Phase 3c). */
 export const FLOW_LIST_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec`;
 
@@ -57,6 +58,8 @@ export const flowDetailRowSchema = flowSummaryRowSchema.extend({
   setup_checklist: z.unknown().nullable(),
   catalog_version: z.string().nullable(),
   n8n_version: z.string().nullable(),
+  /** Phase 4 (D-107): null for Phase 3 flows until their first test run. */
+  test_spec: z.unknown().nullable().default(null),
 });
 export type FlowDetailRow = z.infer<typeof flowDetailRowSchema>;
 
@@ -185,6 +188,11 @@ export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> 
   if (error !== null) failed("flows select", error);
   const rows = z.array(flowListRowSchema).parse(data ?? []);
   const links = await linksForFlows(userId, rows);
+  // Phase 4: newest run per listed flow, one query (never one per row).
+  const tags = await latestTestTags(
+    userId,
+    rows.map((row) => row.id),
+  );
   const out: FlowSummary[] = [];
   for (const row of rows) {
     const link = links.get(row.id);
@@ -201,9 +209,8 @@ export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> 
       createdAt: toIso(row.created_at),
       category: link.category,
       size: summarySize(row),
-      // TEMPORARY (Phase 4 B1): safe defaults until B8 reads flow_test_runs with one query.
-      testLevel: null,
-      testPassed: null,
+      testLevel: row.status === "ready" ? (tags.get(row.id)?.level ?? null) : null,
+      testPassed: tags.get(row.id)?.passed ?? null,
     });
   }
   return out;

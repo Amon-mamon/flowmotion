@@ -127,7 +127,7 @@ function indexOfKey(nodes: readonly { key: string }[], key: string | undefined):
 /**
  * Parses model text into a checked FlowSpec. Order (D-59): length cap first
  * (no scan, no `JSON.parse` on over-long text), empty check, first JSON
- * object, sourceFiles filter, Zod, then `checkFlowSpec`.
+ * object, `tests` dropped (Phase 4), sourceFiles filter, Zod, then `checkFlowSpec`.
  */
 export function parseFlowSpecDraft(text: string, allowedSourceFiles: readonly string[]): ParseFlowSpecResult {
   if (text.length > MAX_RESPONSE_CHARS) return fail("invalid_output", [{ rule: "F12" }]);
@@ -136,6 +136,9 @@ export function parseFlowSpecDraft(text: string, allowedSourceFiles: readonly st
   const raw = extractFirstJsonObject(text);
   if (raw === null) return fail("invalid_output", [{ rule: "NO_JSON" }]);
 
+  // Phase 4 (G2, D-102): the model writes no tests; an own "tests" key is
+  // dropped before Zod (never failed, nothing of it stored).
+  if (Object.hasOwn(raw, "tests")) delete raw.tests;
   const candidate = filterSourceFiles(raw, new Set(allowedSourceFiles));
   const parsed = flowSpecDraftSchema.safeParse(candidate);
   if (!parsed.success) {

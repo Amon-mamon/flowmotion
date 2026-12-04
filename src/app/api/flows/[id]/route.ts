@@ -1,6 +1,7 @@
 import { requireUser } from "@/server/auth";
 import { detectServices } from "@/lib/services/detect";
 import { getAnalysisSignalsForUser, getFlowForUser, linksForFlows } from "@/server/flows/data";
+import { getLatestTestRunSummary } from "@/server/flows/test-runs";
 import { buildFlowDetail } from "@/server/flows/view";
 import { ApiError, ok, parseParams, withApi, type RouteContext } from "@/server/http";
 import { pollKick } from "@/server/jobs/trigger";
@@ -27,5 +28,7 @@ export const GET = withApi<{ id: string }>("flows.get", async (_request, context
   if (links === undefined) throw new ApiError("NOT_FOUND");
   // Phase 3d (D-94, D-96): readiness and the setup guide need the analysis's signals (ready flows only).
   const detected = row.status === "ready" ? detectServices(await getAnalysisSignalsForUser(user.id, links.analysisId)) : [];
-  return ok(buildFlowDetail(row, links, detected));
+  // Phase 4 (D-108): one extra select for the newest test run's summary.
+  const latestTestRun = await getLatestTestRunSummary(user.id, row.id);
+  return ok(buildFlowDetail(row, links, detected, latestTestRun));
 });

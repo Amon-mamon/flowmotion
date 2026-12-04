@@ -14,9 +14,11 @@ import {
   type ProjectPatch,
   type ProjectRef,
   type RecommendationInsert,
+  type TestRunInsert,
   type UsageEventInsert,
   type WorkerDb,
 } from "@/lib/jobs/types";
+import { insertTestRunRow } from "@/lib/jobs/test-runs";
 import type { MaskedFinding } from "@/lib/security/secret-scanner";
 import { analysisStatusSchema } from "@/schemas/analysis";
 import { flowStatusSchema } from "@/schemas/flow";
@@ -228,6 +230,10 @@ export function createSupabaseWorkerDb(client: SupabaseClient): WorkerDb {
         .select("id");
       if (error !== null) fail("flows update", error);
       return Array.isArray(data) && data.length === 1;
+    },
+
+    async insertTestRun(row: TestRunInsert): Promise<void> {
+      await insertTestRunRow(client, row);
     },
   };
 }

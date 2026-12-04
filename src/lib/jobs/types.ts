@@ -12,9 +12,17 @@ import {
   type ValidationResult,
 } from "@/schemas/analysis";
 import type { JobErrorCode } from "@/schemas/api";
-import { jsonValueSchema, setupChecklistSchema, type FlowStatus, type JsonValue, type SetupChecklist } from "@/schemas/flow";
+import {
+  jsonValueSchema,
+  setupChecklistSchema,
+  type FlowStatus,
+  type JsonValue,
+  type SetupChecklist,
+  type TestLevel,
+} from "@/schemas/flow";
 import { flowSpecSchema, type FlowSpec } from "@/schemas/flowspec";
 import { credentialNameSchema, serviceProviderSchema } from "@/schemas/services";
+import { MAX_PAYLOAD_FIELDS, payloadFieldSchema, testSpecSchema, type TestRunSource } from "@/schemas/test-run";
 import {
   MAX_DRAFTS,
   recommendationDraftSchema,
@@ -183,6 +191,14 @@ export const generateStateSchema = z.strictObject({
   /** Both from compile. */
   n8nJson: jsonValueSchema.optional(),
   checklist: setupChecklistSchema.optional(),
+  /** Phase 4 (P1, G1): request field names from the redacted snippets. Default so older jobs parse. */
+  payloadFields: z.array(payloadFieldSchema).max(MAX_PAYLOAD_FIELDS).default([]),
+  /** Phase 4 (G4, D-103): the most recent draft that passed the validator. */
+  bestValid: flowSpecSchema.optional(),
+  /** Phase 4 (G3): the job continues with `bestValid` and never goes back to `ai`. */
+  finalDraft: z.boolean().default(false),
+  /** Phase 4 (G4): built by `simulate`, re-checked by `persist`. */
+  testSpec: testSpecSchema.optional(),
 });
 export type GenerateState = z.infer<typeof generateStateSchema>;
 
@@ -289,7 +305,23 @@ export interface FlowPatch {
   setup_checklist?: SetupChecklist;
   catalog_version?: string;
   n8n_version?: string;
+  /** Phase 4 (D-107): the TestSpec built by our code. */
+  test_spec?: JsonValue;
 }
+
+/** Phase 4 (D-107): one flow_test_runs row; `results` is the TestRun body without its column fields. */
+export interface TestRunInsert {
+  flowId: string;
+  userId: string;
+  level: TestLevel;
+  passed: boolean;
+  source: TestRunSource;
+  simulatorVersion: string;
+  results: JsonValue;
+}
+
+/** Runs kept per flow (section 5 retention). */
+export const TEST_RUNS_KEPT = 10;
 
 export interface UsageEventInsert {
   userId: string;
@@ -329,6 +361,8 @@ export interface WorkerDb {
   getAnalysisContext(id: string): Promise<AnalysisContextRef | null>;
   /** Updates the flow only while it is still `generating`; false when it is not (or gone). */
   updateGeneratingFlow(id: string, patch: FlowPatch): Promise<boolean>;
+  /** Phase 4: inserts one test run, then deletes that flow's runs beyond the newest 10. */
+  insertTestRun(row: TestRunInsert): Promise<void>;
 }
 
 export interface TreeBlobEntry {
