@@ -164,6 +164,23 @@
   font-family: var(--font-mono);
   font-size: 11px;
 }
+/* n8n-style handle dots (Phase 4b, design.md "Canvas (n8n style)"): 8 px,
+   muted fill, 2 px background border, centred on the tile edge. Not connectable. */
+.react-flow.fm-canvas .react-flow__handle.fm-n8n-handle {
+  width: 8px;
+  height: 8px;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: content-box;
+  background: var(--fm-muted);
+  border: 2px solid var(--fm-background);
+  border-radius: 9999px;
+  cursor: default;
+}
+/* The node's name sits under the tile, outside the node box: let it show. */
+.react-flow.fm-canvas .react-flow__node {
+  overflow: visible;
+}
 
 @layer base {
   * {

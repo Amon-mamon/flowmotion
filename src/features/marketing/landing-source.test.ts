@@ -160,6 +160,7 @@ describe("Landing dependencies (M10 h)", () => {
         "react-hook-form",
         "server-only",
         "shadcn",
+        "simple-icons",
         "tw-animate-css",
         "zod",
         "zustand",

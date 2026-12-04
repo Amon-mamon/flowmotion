@@ -254,13 +254,16 @@ describe("FlowView: ready", () => {
     expect(document.querySelector(".react-flow__minimap")).toBeNull();
   });
 
-  it("edges leaving the if node carry the labels true and false; single-output edges have none", async () => {
+  it("n8n style: the if node shows true and false beside its outputs; edges carry no labels (D-111)", async () => {
     serve(readyFlow);
     view(readyFlow);
     await screen.findByRole("region", { name: "Flow canvas" });
     await waitFor(() => expect(document.querySelectorAll(".react-flow__edge").length).toBe(readyFlow.edges.length));
-    const labels = Array.from(document.querySelectorAll(".react-flow__edge-text")).map((el) => el.textContent);
-    expect(labels.sort()).toEqual(["false", "true"]);
+    expect(document.querySelectorAll(".react-flow__edge-text")).toHaveLength(0);
+    const ifNode = document.querySelector('.react-flow__node[data-id="is_paid"]');
+    expect(ifNode).not.toBeNull();
+    const outputs = Array.from(ifNode!.querySelectorAll("[data-output-label]")).map((el) => el.textContent);
+    expect(outputs).toEqual(["true", "false"]);
   });
 
   it("a node click opens the inspector with its rows; the close button closes it", async () => {

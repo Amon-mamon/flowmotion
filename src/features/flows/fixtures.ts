@@ -1547,3 +1547,374 @@ export const testFlowSummaries: FlowSummary[] = [
   summary({ ...readyFlow, id: flowId(25) }),
   summary({ ...generatingFlow, id: flowId(24) }),
 ];
+
+// --- Phase 4b (OC-22): replay fixtures, each a flow plus a run on it (parsed with the DTO schemas) ---
+
+const replayNode = (
+  key: string,
+  label: string,
+  shortType: string,
+  column: number,
+  row: number,
+  shape: { inputs?: number; outputLabels?: string[]; isTrigger?: boolean; tier?: 1 | 2 } = {},
+): FlowNodeView => {
+  const outputLabels = shape.outputLabels ?? [""];
+  return {
+    key,
+    label,
+    nodeType: `${base}${shortType}`,
+    tier: shape.tier ?? 1,
+    isTrigger: shape.isTrigger ?? false,
+    params: {},
+    credential: null,
+    sourceFiles: [],
+    notes: null,
+    position: at(column, row),
+    inputs: shape.inputs ?? (shape.isTrigger === true ? 0 : 1),
+    outputs: outputLabels.length,
+    outputLabels,
+  };
+};
+
+type ReplayStepInput = {
+  key: string;
+  label: string;
+  shortType: string;
+  position: number;
+  status: "passed" | "failed" | "not_reached" | "stopped";
+  itemsOut?: number;
+  branchesTaken?: string[];
+  problems?: TestRun["cases"][number]["steps"][number]["problems"];
+};
+
+const replayStep = (step: ReplayStepInput): TestRun["cases"][number]["steps"][number] => {
+  const ran = step.status !== "not_reached";
+  const itemsOut = step.itemsOut ?? (ran ? 1 : 0);
+  return {
+    nodeKey: step.key,
+    label: step.label,
+    nodeType: `${base}${step.shortType}`,
+    position: step.position,
+    status: step.status,
+    itemsIn: ran ? 1 : 0,
+    itemsOut,
+    branchesTaken: step.branchesTaken ?? [],
+    input: ran ? preview('{ "order_id": 1042 }') : null,
+    output: ran ? preview('{ "order_id": 1042 }', itemsOut) : null,
+    action: null,
+    problems: step.problems ?? [],
+  };
+};
+
+type ReplayCaseInput = {
+  id: string;
+  name: string;
+  stopped?: boolean;
+  steps: ReplayStepInput[];
+};
+
+function replayRun(n: number, cases: ReplayCaseInput[], branches: TestRun["branches"]): TestRun {
+  const results = cases.map((testCase) => {
+    const steps = testCase.steps.map(replayStep);
+    return {
+      id: testCase.id,
+      name: testCase.name,
+      passed: !steps.some((step) => step.status === "failed"),
+      stopped: testCase.stopped ?? false,
+      trigger: preview('{ "order_id": 1042 }'),
+      steps,
+    };
+  });
+  const allSteps = results.flatMap((testCase) => testCase.steps);
+  const withSeverity = (severity: "error" | "warning") =>
+    allSteps.filter((step) => step.problems.some((problem) => problem.severity === severity)).length;
+  const failedCaseCount = results.filter((testCase) => !testCase.passed).length;
+  const covered = branches.filter((branch) => branch.covered).length;
+  const passed = failedCaseCount === 0;
+  return testRunSchema.parse({
+    ...runBase,
+    id: flowId(n),
+    level: passed && covered === branches.length ? "simulated" : "valid",
+    passed,
+    source: "user",
+    caseCount: results.length,
+    failedCaseCount,
+    coverage: { covered, total: branches.length },
+    problemCount: withSeverity("error"),
+    warningCount: withSeverity("warning"),
+    simulatorVersion: "1",
+    cases: results,
+    branches,
+    expectedSetup: { credentials: [], placeholders: [] },
+  });
+}
+
+const coveredBranch = (nodeKey: string, label: string, output: number, outputLabel: string, caseId: string) => ({
+  nodeKey,
+  label,
+  output,
+  outputLabel,
+  covered: true,
+  coveredBy: [caseId],
+  note: null,
+});
+
+const replayFlowOf = (n: number, name: string, nodes: FlowNodeView[], edges: FlowEdgeView[]) =>
+  flow(n, {
+    status: "ready",
+    n8nVersion: "1.74.3",
+    catalogVersion: "1.74.3",
+    name,
+    nodes,
+    edges,
+    checklist: emptyChecklist,
+  });
+
+/** webhook → if → (true) emailSend / (false) respondToWebhook → noOp; one case per branch. */
+export const replayIfFlow = replayFlowOf(
+  40,
+  "Email paid orders",
+  [
+    replayNode("order_webhook", "Order webhook", "webhook", 0, 0, { isTrigger: true }),
+    replayNode("is_paid", "Is paid order", "if", 1, 0, { outputLabels: ["true", "false"] }),
+    replayNode("send_receipt", "Send receipt", "emailSend", 2, 0, { tier: 2 }),
+    replayNode("reply_unpaid", "Reply unpaid", "respondToWebhook", 2, 1),
+    replayNode("log_unpaid", "Log unpaid", "noOp", 3, 1),
+  ],
+  [
+    edge("order_webhook", 0, "is_paid", 0),
+    edge("is_paid", 0, "send_receipt", 0),
+    edge("is_paid", 1, "reply_unpaid", 0),
+    edge("reply_unpaid", 0, "log_unpaid", 0),
+  ],
+);
+
+export const replayIfRun = replayRun(
+  41,
+  [
+    {
+      id: "case-1",
+      name: "Is paid order: true",
+      steps: [
+        { key: "order_webhook", label: "Order webhook", shortType: "webhook", position: 1, status: "passed" },
+        { key: "is_paid", label: "Is paid order", shortType: "if", position: 2, status: "passed", branchesTaken: ["true"] },
+        { key: "send_receipt", label: "Send receipt", shortType: "emailSend", position: 3, status: "passed" },
+        { key: "reply_unpaid", label: "Reply unpaid", shortType: "respondToWebhook", position: 4, status: "not_reached" },
+        { key: "log_unpaid", label: "Log unpaid", shortType: "noOp", position: 5, status: "not_reached" },
+      ],
+    },
+    {
+      id: "case-2",
+      name: "Is paid order: false",
+      steps: [
+        { key: "order_webhook", label: "Order webhook", shortType: "webhook", position: 1, status: "passed" },
+        { key: "is_paid", label: "Is paid order", shortType: "if", position: 2, status: "passed", branchesTaken: ["false"] },
+        { key: "send_receipt", label: "Send receipt", shortType: "emailSend", position: 3, status: "not_reached" },
+        { key: "reply_unpaid", label: "Reply unpaid", shortType: "respondToWebhook", position: 4, status: "passed" },
+        { key: "log_unpaid", label: "Log unpaid", shortType: "noOp", position: 5, status: "passed" },
+      ],
+    },
+  ],
+  [
+    coveredBranch("is_paid", "Is paid order", 0, "true", "case-1"),
+    coveredBranch("is_paid", "Is paid order", 1, "false", "case-2"),
+  ],
+);
+
+/** The BUG-1 flow `bugRun` ran on: webhook → if → (true) set → emailSend; the false output is unused. */
+export const bugFlow = replayFlowOf(
+  42,
+  "Email reservation guests",
+  [
+    replayNode("order_webhook", "Order webhook", "webhook", 0, 0, { isTrigger: true }),
+    replayNode("check_reservation", "Check reservation", "if", 1, 0, { outputLabels: ["true", "false"] }),
+    replayNode("set_name", "Set full name", "set", 2, 0),
+    replayNode("email_guest", "Email guest", "emailSend", 3, 0, { tier: 2 }),
+  ],
+  [
+    edge("order_webhook", 0, "check_reservation", 0),
+    edge("check_reservation", 0, "set_name", 0),
+    edge("set_name", 0, "email_guest", 0),
+  ],
+);
+
+/** A switch with a case named "fallback" next to the real fallback output: its outputs are unknown (D-114). */
+export const replaySwitchFlow = replayFlowOf(
+  43,
+  "Route orders",
+  [
+    replayNode("order_webhook", "Order webhook", "webhook", 0, 0, { isTrigger: true }),
+    replayNode("route", "Route by status", "switch", 1, 0, { outputLabels: ["paid", "fallback", "fallback"] }),
+    replayNode("mark_paid", "Mark paid", "set", 2, 0),
+    replayNode("mark_case", "Mark fallback case", "set", 2, 1),
+    replayNode("mark_other", "Mark other", "set", 2, 2),
+  ],
+  [
+    edge("order_webhook", 0, "route", 0),
+    edge("route", 0, "mark_paid", 0),
+    edge("route", 1, "mark_case", 0),
+    edge("route", 2, "mark_other", 0),
+  ],
+);
+
+export const replaySwitchRun = replayRun(
+  44,
+  [
+    {
+      id: "case-1",
+      name: "Route by status: fallback",
+      steps: [
+        { key: "order_webhook", label: "Order webhook", shortType: "webhook", position: 1, status: "passed" },
+        { key: "route", label: "Route by status", shortType: "switch", position: 2, status: "passed", branchesTaken: ["fallback"] },
+        { key: "mark_paid", label: "Mark paid", shortType: "set", position: 3, status: "not_reached" },
+        { key: "mark_case", label: "Mark fallback case", shortType: "set", position: 4, status: "passed" },
+        { key: "mark_other", label: "Mark other", shortType: "set", position: 5, status: "not_reached" },
+      ],
+    },
+  ],
+  [coveredBranch("route", "Route by status", 1, "fallback", "case-1")],
+);
+
+/** webhook → if → (true) set / (false) set → merge → respondToWebhook; only the true branch runs. */
+export const replayMergeFlow = replayFlowOf(
+  45,
+  "Tag and reply",
+  [
+    replayNode("order_webhook", "Order webhook", "webhook", 0, 0, { isTrigger: true }),
+    replayNode("is_paid", "Is paid order", "if", 1, 0, { outputLabels: ["true", "false"] }),
+    replayNode("tag_paid", "Tag paid", "set", 2, 0),
+    replayNode("tag_unpaid", "Tag unpaid", "set", 2, 1),
+    replayNode("join", "Join branches", "merge", 3, 0, { inputs: 2 }),
+    replayNode("reply", "Reply to caller", "respondToWebhook", 4, 0),
+  ],
+  [
+    edge("order_webhook", 0, "is_paid", 0),
+    edge("is_paid", 0, "tag_paid", 0),
+    edge("is_paid", 1, "tag_unpaid", 0),
+    edge("tag_paid", 0, "join", 0),
+    edge("tag_unpaid", 0, "join", 1),
+    edge("join", 0, "reply", 0),
+  ],
+);
+
+export const replayMergeRun = replayRun(
+  46,
+  [
+    {
+      id: "case-1",
+      name: "Is paid order: true",
+      steps: [
+        { key: "order_webhook", label: "Order webhook", shortType: "webhook", position: 1, status: "passed" },
+        { key: "is_paid", label: "Is paid order", shortType: "if", position: 2, status: "passed", branchesTaken: ["true"] },
+        { key: "tag_paid", label: "Tag paid", shortType: "set", position: 3, status: "passed" },
+        { key: "tag_unpaid", label: "Tag unpaid", shortType: "set", position: 4, status: "not_reached" },
+        { key: "join", label: "Join branches", shortType: "merge", position: 5, status: "passed" },
+        { key: "reply", label: "Reply to caller", shortType: "respondToWebhook", position: 6, status: "passed" },
+      ],
+    },
+  ],
+  [
+    coveredBranch("is_paid", "Is paid order", 0, "true", "case-1"),
+    {
+      nodeKey: "is_paid",
+      label: "Is paid order",
+      output: 1,
+      outputLabel: "false",
+      covered: false,
+      coveredBy: [],
+      note: "No test case reached this branch.",
+    },
+  ],
+);
+
+/** schedule → splitInBatches → (loop) set → back to splitInBatches; (done) noOp. */
+export const replayLoopFlow = replayFlowOf(
+  47,
+  "Save rows in batches",
+  [
+    replayNode("every_hour", "Every hour", "scheduleTrigger", 0, 0, { isTrigger: true }),
+    replayNode("batches", "In batches", "splitInBatches", 1, 0, { outputLabels: ["done", "loop"] }),
+    replayNode("save_row", "Save row", "set", 2, 1),
+    replayNode("finish", "Finish", "noOp", 2, 0),
+  ],
+  [
+    edge("every_hour", 0, "batches", 0),
+    edge("batches", 0, "finish", 0),
+    edge("batches", 1, "save_row", 0),
+    edge("save_row", 0, "batches", 0),
+  ],
+);
+
+export const replayLoopRun = replayRun(
+  48,
+  [
+    {
+      id: "case-1",
+      name: "Sample run",
+      steps: [
+        { key: "every_hour", label: "Every hour", shortType: "scheduleTrigger", position: 1, status: "passed" },
+        {
+          key: "batches",
+          label: "In batches",
+          shortType: "splitInBatches",
+          position: 2,
+          status: "passed",
+          itemsOut: 3,
+          branchesTaken: ["done", "loop"],
+        },
+        { key: "save_row", label: "Save row", shortType: "set", position: 3, status: "passed", itemsOut: 3 },
+        { key: "finish", label: "Finish", shortType: "noOp", position: 4, status: "passed", itemsOut: 3 },
+      ],
+    },
+  ],
+  [
+    coveredBranch("batches", "In batches", 0, "done", "case-1"),
+    coveredBranch("batches", "In batches", 1, "loop", "case-1"),
+  ],
+);
+
+/** webhook → if → (true) stopAndError / (false) respondToWebhook; the case stops on purpose. */
+export const replayStopFlow = replayFlowOf(
+  49,
+  "Reject unpaid orders",
+  [
+    replayNode("order_webhook", "Order webhook", "webhook", 0, 0, { isTrigger: true }),
+    replayNode("is_unpaid", "Is unpaid", "if", 1, 0, { outputLabels: ["true", "false"] }),
+    replayNode("reject", "Reject order", "stopAndError", 2, 0, { outputLabels: [] }),
+    replayNode("reply", "Reply to caller", "respondToWebhook", 2, 1),
+  ],
+  [
+    edge("order_webhook", 0, "is_unpaid", 0),
+    edge("is_unpaid", 0, "reject", 0),
+    edge("is_unpaid", 1, "reply", 0),
+  ],
+);
+
+export const replayStopRun = replayRun(
+  50,
+  [
+    {
+      id: "case-1",
+      name: "Is unpaid: true",
+      stopped: true,
+      steps: [
+        { key: "order_webhook", label: "Order webhook", shortType: "webhook", position: 1, status: "passed" },
+        { key: "is_unpaid", label: "Is unpaid", shortType: "if", position: 2, status: "passed", branchesTaken: ["true"] },
+        { key: "reject", label: "Reject order", shortType: "stopAndError", position: 3, status: "stopped", itemsOut: 0 },
+        { key: "reply", label: "Reply to caller", shortType: "respondToWebhook", position: 4, status: "not_reached" },
+      ],
+    },
+  ],
+  [
+    coveredBranch("is_unpaid", "Is unpaid", 0, "true", "case-1"),
+    {
+      nodeKey: "is_unpaid",
+      label: "Is unpaid",
+      output: 1,
+      outputLabel: "false",
+      covered: false,
+      coveredBy: [],
+      note: "No test case reached this branch.",
+    },
+  ],
+);

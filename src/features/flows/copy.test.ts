@@ -33,6 +33,8 @@ describe("flow copy (design.md exact strings)", () => {
   it("fixed strings", () => {
     expect(FLOW_COPY).toMatchObject({
       backToAnalysis: "Back to analysis",
+      triggerSr: "Trigger",
+      needsCredentialSr: "Needs a credential",
       validBadge: "Valid",
       validSentence: "Passed Flow Motion's structure checks. It has not been tested with mock data yet.",
       simulatedBadge: "Simulated",

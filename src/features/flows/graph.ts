@@ -1,12 +1,13 @@
 import { MarkerType, Position, type Edge, type Node } from "@xyflow/react";
 
-import type { FlowDetail, FlowEdgeView, FlowNodeView } from "@/features/flows/schemas";
+import { DEFAULT_PLATFORM_STYLE, nodeSize, type PlatformStyle } from "@/features/flows/canvas-style";
+import type { FlowDetail, FlowNodeView } from "@/features/flows/schemas";
 
-/** Fixed node card size. The API lays columns out 220 px and rows 160 px apart. */
-export const NODE_WIDTH = 188;
-export const NODE_HEIGHT = 72;
-
-export type FlowCanvasNode = Node<{ node: FlowNodeView }, "flowNode">;
+/**
+ * Canvas nodes are typed by platform style (R1); the tile size comes from
+ * `nodeSize`. The API lays columns out 220 px and rows 160 px apart.
+ */
+export type FlowCanvasNode = Node<{ node: FlowNodeView }, PlatformStyle>;
 export type FlowCanvasEdge = Edge;
 
 export { shortNodeType } from "@/features/flows/node-type";
@@ -14,9 +15,9 @@ export { shortNodeType } from "@/features/flows/node-type";
 export const sourceHandleId = (output: number) => `out-${output}`;
 export const targetHandleId = (input: number) => `in-${input}`;
 
-/** Vertical offset of handle `index` of `count`, spread evenly along the card side. */
-export function handleOffset(index: number, count: number): number {
-  return (NODE_HEIGHT * (index + 1)) / (count + 1);
+/** Vertical offset of handle `index` of `count`, spread evenly over a tile `height` px tall. */
+export function handleOffset(index: number, count: number, height: number): number {
+  return (height * (index + 1)) / (count + 1);
 }
 
 /** Graph order: left to right, then top to bottom (the API's layout), so Tab follows the flow. */
@@ -31,54 +32,65 @@ export function inGraphOrder(nodes: readonly FlowNodeView[]): FlowNodeView[] {
 }
 
 /**
- * Label for an edge: only edges leaving a node with more than one output are
- * labelled, with that output's name ("true" / "false", "done" / "loop", the
- * switch case value, "fallback"). An unnamed output ("") has no label.
+ * Label shown beside output `output` of a node (the n8n style puts it next to
+ * the output dot; edges carry no label). Only nodes with more than one output
+ * are labelled, with that output's name ("true" / "false", "done" / "loop",
+ * the switch case value, "fallback"). An unnamed output ("") has no label.
  */
-export function edgeLabel(edge: FlowEdgeView, source: FlowNodeView | undefined): string | undefined {
-  if (!source || source.outputs <= 1) return undefined;
-  const label = source.outputLabels[edge.output];
+export function outputLabel(node: Pick<FlowNodeView, "outputs" | "outputLabels">, output: number): string | undefined {
+  if (node.outputs <= 1) return undefined;
+  const label = node.outputLabels[output];
   return label ? label : undefined;
 }
 
 /** React Flow nodes from the DTO: positions come from the API, nothing is editable. */
-export function toCanvasNodes(flow: Pick<FlowDetail, "nodes">): FlowCanvasNode[] {
-  return inGraphOrder(flow.nodes).map((node) => ({
-    id: node.key,
-    type: "flowNode",
-    position: node.position,
-    data: { node },
-    width: NODE_WIDTH,
-    height: NODE_HEIGHT,
-    draggable: false,
-    connectable: false,
-    deletable: false,
-    selectable: false,
-    // Known handle positions let edges render before the browser measures the nodes.
-    handles: [
-      ...Array.from({ length: node.inputs }, (_, i) => ({
-        id: targetHandleId(i),
-        type: "target" as const,
-        position: Position.Left,
-        x: 0,
-        y: handleOffset(i, node.inputs),
-        width: 1,
-        height: 1,
-      })),
-      ...Array.from({ length: node.outputs }, (_, i) => ({
-        id: sourceHandleId(i),
-        type: "source" as const,
-        position: Position.Right,
-        x: NODE_WIDTH,
-        y: handleOffset(i, node.outputs),
-        width: 1,
-        height: 1,
-      })),
-    ],
-  }));
+export function toCanvasNodes(
+  flow: Pick<FlowDetail, "nodes">,
+  style: PlatformStyle = DEFAULT_PLATFORM_STYLE,
+): FlowCanvasNode[] {
+  return inGraphOrder(flow.nodes).map((node) => {
+    const { width, height } = nodeSize(style, node);
+    return {
+      id: node.key,
+      type: style,
+      position: node.position,
+      data: { node },
+      width,
+      height,
+      draggable: false,
+      connectable: false,
+      deletable: false,
+      selectable: false,
+      // Known handle positions let edges render before the browser measures the nodes.
+      handles: [
+        ...Array.from({ length: node.inputs }, (_, i) => ({
+          id: targetHandleId(i),
+          type: "target" as const,
+          position: Position.Left,
+          x: 0,
+          y: handleOffset(i, node.inputs, height),
+          width: 1,
+          height: 1,
+        })),
+        ...Array.from({ length: node.outputs }, (_, i) => ({
+          id: sourceHandleId(i),
+          type: "source" as const,
+          position: Position.Right,
+          x: width,
+          y: handleOffset(i, node.outputs, height),
+          width: 1,
+          height: 1,
+        })),
+      ],
+    };
+  });
 }
 
-/** React Flow edges from the DTO. Edges that point at an unknown node or handle are dropped. */
+/**
+ * React Flow edges from the DTO. Edges that point at an unknown node or handle
+ * are dropped. The n8n style labels outputs beside their dots, so edges carry
+ * no label (design.md "Canvas (n8n style)").
+ */
 export function toCanvasEdges(flow: Pick<FlowDetail, "nodes" | "edges">): FlowCanvasEdge[] {
   const byKey = new Map(flow.nodes.map((node) => [node.key, node]));
   const edges: FlowCanvasEdge[] = [];
@@ -93,7 +105,6 @@ export function toCanvasEdges(flow: Pick<FlowDetail, "nodes" | "edges">): FlowCa
       sourceHandle: sourceHandleId(edge.output),
       targetHandle: targetHandleId(edge.input),
       type: "smoothstep",
-      label: edgeLabel(edge, source),
       markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
       focusable: false,
       selectable: false,

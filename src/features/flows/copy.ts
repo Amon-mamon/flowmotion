@@ -25,6 +25,9 @@ export const FLOW_COPY = {
 
   // Canvas
   triggerTag: "Trigger",
+  /** n8n-style node (Phase 4b): sr-only words on the node button (design.md "Canvas (n8n style)"). */
+  triggerSr: "Trigger",
+  needsCredentialSr: "Needs a credential",
 
   // "How this automation works" panel (Phase 3c, design.md)
   explanationHeading: "How this automation works",

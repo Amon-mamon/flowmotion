@@ -12,19 +12,16 @@ import {
 } from "@xyflow/react";
 import { useEffect, useMemo, useRef } from "react";
 
-import { FlowNodeCard } from "@/features/flows/components/flow-node-card";
-import {
-  NODE_HEIGHT,
-  NODE_WIDTH,
-  toCanvasEdges,
-  toCanvasNodes,
-  type FlowCanvasEdge,
-  type FlowCanvasNode,
-} from "@/features/flows/graph";
+import { DEFAULT_PLATFORM_STYLE, type PlatformStyle } from "@/features/flows/canvas-style";
+import { N8nNode } from "@/features/flows/components/n8n-node";
+import { toCanvasEdges, toCanvasNodes, type FlowCanvasEdge, type FlowCanvasNode } from "@/features/flows/graph";
 import type { FlowDetail } from "@/features/flows/schemas";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
 
-const nodeTypes: NodeTypes = { flowNode: FlowNodeCard };
+/** React Flow node types per platform style (R1); a new style adds one entry. */
+const NODE_TYPES: Readonly<Record<PlatformStyle, NodeTypes>> = {
+  n8n: { n8n: N8nNode },
+};
 
 const FIT_VIEW = { padding: 0.2, maxZoom: 1 } as const;
 
@@ -34,13 +31,19 @@ function centerDuration(): number {
 }
 
 /**
- * Read-only React Flow canvas (design.md "Canvas"): pan, zoom, and select
- * only. Colours come from the `--xy-*` variables set in globals.css. When the
- * selected node changes (a node card or a "How this automation works" row),
- * the canvas centers on it at the current zoom.
+ * Read-only React Flow canvas (design.md "Canvas (n8n style)"): pan, zoom, and
+ * select only. Colours come from the `--xy-*` variables set in globals.css.
+ * When the selected node changes (a node or a "How this automation works"
+ * row), the canvas centers on it at the current zoom, using the node's size.
  */
-export function FlowCanvas({ flow }: { flow: Pick<FlowDetail, "nodes" | "edges"> }) {
-  const nodes = useMemo(() => toCanvasNodes(flow), [flow]);
+export function FlowCanvas({
+  flow,
+  style = DEFAULT_PLATFORM_STYLE,
+}: {
+  flow: Pick<FlowDetail, "nodes" | "edges">;
+  style?: PlatformStyle;
+}) {
+  const nodes = useMemo(() => toCanvasNodes(flow, style), [flow, style]);
   const edges = useMemo(() => toCanvasEdges(flow), [flow]);
   const selectNode = useFlowCanvasStore((state) => state.selectNode);
   const selectedNodeKey = useFlowCanvasStore((state) => state.selectedNodeKey);
@@ -51,7 +54,7 @@ export function FlowCanvas({ flow }: { flow: Pick<FlowDetail, "nodes" | "edges">
     if (canvas === null || selectedNodeKey === null) return;
     const node = nodes.find((entry) => entry.id === selectedNodeKey);
     if (node === undefined) return;
-    canvas.setCenter(node.position.x + NODE_WIDTH / 2, node.position.y + NODE_HEIGHT / 2, {
+    canvas.setCenter(node.position.x + (node.width ?? 0) / 2, node.position.y + (node.height ?? 0) / 2, {
       zoom: canvas.getZoom(),
       duration: centerDuration(),
     });
@@ -67,7 +70,7 @@ export function FlowCanvas({ flow }: { flow: Pick<FlowDetail, "nodes" | "edges">
         colorMode="dark"
         nodes={nodes}
         edges={edges}
-        nodeTypes={nodeTypes}
+        nodeTypes={NODE_TYPES[style]}
         onInit={(canvas) => {
           instance.current = canvas;
         }}

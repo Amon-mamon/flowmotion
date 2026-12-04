@@ -26,8 +26,8 @@ import { FlowExplanationPanel } from "@/features/flows/components/flow-explanati
 import { readyExplanation, readyFlow } from "@/features/flows/fixtures";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
 
-// `fetch_order` sits at column 2, row 1 (contract layout), card 188 × 72.
-const FETCH_ORDER_CENTER = { x: 250 + 220 * 2 + 188 / 2, y: 300 + 160 * 1 + 72 / 2 };
+// `fetch_order` sits at column 2, row 1 (contract layout), n8n tile 64 × 64.
+const FETCH_ORDER_CENTER = { x: 250 + 220 * 2 + 64 / 2, y: 300 + 160 * 1 + 64 / 2 };
 
 function stubReducedMotion(reduce: boolean) {
   vi.stubGlobal(
