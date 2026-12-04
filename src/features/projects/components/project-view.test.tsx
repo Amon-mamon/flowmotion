@@ -122,7 +122,6 @@ const summary = (over: Partial<ProjectAnalysisSummary>): ProjectAnalysisSummary 
   startedAt: "2026-11-12T09:00:00.000Z",
   finishedAt: "2026-11-12T09:02:00.000Z",
   recommendationCount: 3,
-  platform: "n8n",
   ...over,
 });
 

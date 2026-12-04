@@ -85,8 +85,6 @@ function analysis(overrides: Partial<Analysis> & { status: AnalysisStatus; n: nu
     finishedAt: null,
     // Phase 3d (backend item B1): default; OC-15 enriches these.
     detectedServices: [],
-    // Phase 5a (backend item B1): default.
-    platform: "n8n",
     ...rest,
   });
 }

@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 import { analysisSchema } from "@/schemas/analysis";
 import { flowDetailSchema } from "@/schemas/flow";
 import {
-  analyzeBodySchema,
   isLivePlatform,
   LIVE_PLATFORM_IDS,
   PLATFORM_IDS,
@@ -45,32 +44,14 @@ describe("platform ids (Phase 5a P1)", () => {
   });
 });
 
-describe("analyzeBodySchema", () => {
-  it("accepts every known platform, including coming-soon ones (liveness is a route rule)", () => {
-    for (const platform of PLATFORM_IDS) {
-      expect(analyzeBodySchema.parse({ platform })).toEqual({ platform });
-    }
-  });
-
-  it("rejects a missing, unknown, or non-string platform", () => {
-    for (const body of [{}, { platform: "ifttt" }, { platform: 1 }, { platform: null }, null, "n8n", []]) {
-      expect(analyzeBodySchema.safeParse(body).success).toBe(false);
-    }
-  });
-
-  it("is strict: any other key is refused", () => {
-    expect(analyzeBodySchema.safeParse({ platform: "n8n", branch: "main" }).success).toBe(false);
-  });
-});
-
-describe("DTOs carry platform (Phase 5a)", () => {
-  it("requires platform on Analysis, project analysis summary, and FlowDetail", () => {
-    expect(analysisSchema.shape.platform).toBeDefined();
-    expect(projectAnalysisSummarySchema.shape.platform).toBeDefined();
+describe("platform fields after B9 (Phase 5a, D-126)", () => {
+  it("FlowDetail carries platform; Analysis and the project analysis summary do not", () => {
     expect(flowDetailSchema.shape.platform).toBeDefined();
+    expect("platform" in analysisSchema.shape).toBe(false);
+    expect("platform" in projectAnalysisSummarySchema.shape).toBe(false);
   });
 
-  it("refuses a project analysis summary without platform or with an unknown one", () => {
+  it("parses a project analysis summary without platform", () => {
     const base = {
       id: "00000000-0000-4000-8000-000000000001",
       status: "done",
@@ -80,8 +61,6 @@ describe("DTOs carry platform (Phase 5a)", () => {
       finishedAt: null,
       recommendationCount: 0,
     };
-    expect(projectAnalysisSummarySchema.safeParse({ ...base, platform: "make" }).success).toBe(true);
-    expect(projectAnalysisSummarySchema.safeParse(base).success).toBe(false);
-    expect(projectAnalysisSummarySchema.safeParse({ ...base, platform: "ifttt" }).success).toBe(false);
+    expect(projectAnalysisSummarySchema.safeParse(base).success).toBe(true);
   });
 });

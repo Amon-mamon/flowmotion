@@ -55,7 +55,3 @@ export const platformSupportListSchema = z
     message: "one entry per platform, in PLATFORM_IDS order",
   });
 export type PlatformSupportList = z.infer<typeof platformSupportListSchema>;
-
-/** POST /api/projects/:id/analyze body (Phase 5a, D-119). */
-export const analyzeBodySchema = z.object({ platform: platformIdSchema }).strict();
-export type AnalyzeBody = z.infer<typeof analyzeBodySchema>;

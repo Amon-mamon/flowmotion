@@ -1,7 +1,6 @@
 import { z } from "zod";
 
 import { isoDateTimeSchema, jobErrorCodeSchema, uuidSchema } from "@/schemas/api";
-import { platformIdSchema } from "@/schemas/platform";
 import { detectedServicesSchema } from "@/schemas/services";
 
 /**
@@ -98,8 +97,6 @@ export const analysisSchema = z.object({
   finishedAt: isoDateTimeSchema.nullable(),
   /** Phase 3d (D-93): detectServices(signals) at read time; [] while signals are []. */
   detectedServices: detectedServicesSchema,
-  /** Phase 5a (D-118): the platform this analysis was run for. */
-  platform: platformIdSchema,
 });
 export type Analysis = z.infer<typeof analysisSchema>;
 

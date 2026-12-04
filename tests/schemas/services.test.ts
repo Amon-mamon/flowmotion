@@ -236,7 +236,6 @@ describe("DTO additions", () => {
       errorCode: null,
       startedAt: null,
       finishedAt: null,
-      platform: "n8n",
     };
     expect(analysisSchema.safeParse(base).success).toBe(false);
     expect(

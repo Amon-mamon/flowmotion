@@ -182,7 +182,6 @@ describe("AI_UNAVAILABLE in the shared schema (D-35 (d))", () => {
       startedAt: null,
       finishedAt: null,
       detectedServices: [],
-      platform: "n8n",
     });
     expect(dto.errorCode).toBe("AI_UNAVAILABLE");
   });
