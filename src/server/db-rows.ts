@@ -23,9 +23,11 @@ import {
   automationCategorySchema,
   automationSizeSchema,
   howItWorksSchema,
+  recommendationFlowListSchema,
   riskLevelSchema,
   triggerKindSchema,
   type Recommendation,
+  type RecommendationFlow,
 } from "@/schemas/recommendation";
 import type { Project, ProjectAnalysisSummary } from "@/schemas/project";
 import type { DetectedService } from "@/schemas/services";
@@ -283,6 +285,16 @@ export interface NewestFlow {
 }
 
 /**
+ * The flows of one recommendation as the recommendations list reads them:
+ * the newest flow of any platform (deprecated `status` / `flowId`, D-41) and
+ * the newest flow per live platform in PLATFORM_IDS order (`flows`, D-133).
+ */
+export interface RecommendationFlows {
+  newest: NewestFlow;
+  flows: RecommendationFlow[];
+}
+
+/**
  * Recommendation.status and flowId are derived from the newest flow (D-41):
  * none → new / null; generating → selected; ready → generated; failed → new
  * with that flow's id. The `recommendations.status` column is not read.
@@ -296,7 +308,7 @@ export function deriveRecommendationStatus(newest: NewestFlow | undefined): Pick
 
 export function toRecommendationDto(
   row: RecommendationRow,
-  newest?: NewestFlow,
+  flows?: RecommendationFlows,
   detected: readonly DetectedService[] = [],
 ): Recommendation {
   return {
@@ -312,7 +324,8 @@ export function toRecommendationDto(
     nodeTypes: row.node_types,
     rationale: row.rationale,
     estimatedTokens: row.estimated_tokens,
-    ...deriveRecommendationStatus(newest),
+    // D-133: deprecated, kept with the D-41 rule (newest flow of any platform).
+    ...deriveRecommendationStatus(flows?.newest),
     // Phase 3c: null category → "other"; size and how_it_works re-parsed, failure → null.
     category: automationCategorySchema.catch("other").parse(row.category ?? "other"),
     sizeEstimate: automationSizeSchema.nullable().catch(null).parse(row.size_estimate ?? null),
@@ -322,5 +335,7 @@ export function toRecommendationDto(
     readiness: recommendationReadiness(row.node_types, row.required_credentials, detected),
     // Phase 5a (D-128, P5): computed by code from the stored trigger_kind and node_types; never stored.
     platformSupport: platformSupportList({ triggerKind: row.trigger_kind, nodeTypes: row.node_types }),
+    // Phase 5a (D-133, B6b): newest flow per live platform, built by newestFlowsByRecommendation.
+    flows: recommendationFlowListSchema.parse(flows?.flows ?? []),
   };
 }

@@ -7,7 +7,10 @@ import {
   automationCategorySchema,
   automationSizeSchema,
   howItWorksSchema,
+  isInPlatformOrder,
   recommendationDraftSchema,
+  recommendationFlowListSchema,
+  recommendationFlowSchema,
   recommendationSchema,
   recommendationsResponseSchema,
   type HowItWorks,
@@ -169,6 +172,7 @@ describe("Recommendation DTO Phase 3c fields (contract section 6)", () => {
       { platform: "activepieces", supported: false, reason: "Coming soon" },
       { platform: "zapier", supported: false, reason: "Coming soon" },
     ],
+    flows: [],
   };
 
   it("accepts full and legacy shapes", () => {
@@ -183,5 +187,35 @@ describe("Recommendation DTO Phase 3c fields (contract section 6)", () => {
     expect(recommendationSchema.safeParse({ ...dto, sizeEstimate: "huge" }).success).toBe(false);
     expect(recommendationSchema.safeParse({ ...dto, howItWorks: { ...how, extra: 1 } }).success).toBe(false);
     expect(recommendationSchema.safeParse({ ...dto, howItWorks: undefined }).success).toBe(false);
+  });
+});
+
+describe("Recommendation.flows (Phase 5a, D-133, contract section 11 'Phase 5a' B6b)", () => {
+  const entry = { platform: "n8n", flowId: ID(3), status: "ready" } as const;
+
+  it("accepts [] and one live entry; the DTO requires flows", () => {
+    expect(recommendationFlowListSchema.safeParse([]).success).toBe(true);
+    expect(recommendationFlowListSchema.safeParse([entry]).success).toBe(true);
+    for (const status of ["generating", "ready", "failed"]) {
+      expect(recommendationFlowSchema.safeParse({ ...entry, status }).success).toBe(true);
+    }
+  });
+
+  it("refuses duplicates, a non-live platform, an unknown status, a bad id and extra keys", () => {
+    expect(recommendationFlowListSchema.safeParse([entry, { ...entry, flowId: ID(4) }]).success).toBe(false);
+    expect(recommendationFlowSchema.safeParse({ ...entry, platform: "make" }).success).toBe(false);
+    expect(recommendationFlowListSchema.safeParse([{ ...entry, platform: "zapier" }]).success).toBe(false);
+    expect(recommendationFlowSchema.safeParse({ ...entry, platform: "bogus" }).success).toBe(false);
+    expect(recommendationFlowSchema.safeParse({ ...entry, status: "queued" }).success).toBe(false);
+    expect(recommendationFlowSchema.safeParse({ ...entry, flowId: "x" }).success).toBe(false);
+    expect(recommendationFlowSchema.safeParse({ ...entry, extra: 1 }).success).toBe(false);
+  });
+
+  it("order check: strictly PLATFORM_IDS order, no duplicates (reachable for real once a second platform is live)", () => {
+    expect(isInPlatformOrder([])).toBe(true);
+    expect(isInPlatformOrder([{ platform: "n8n" }, { platform: "make" }, { platform: "zapier" }])).toBe(true);
+    expect(isInPlatformOrder([{ platform: "make" }, { platform: "n8n" }])).toBe(false);
+    expect(isInPlatformOrder([{ platform: "n8n" }, { platform: "n8n" }])).toBe(false);
+    expect(recommendationFlowListSchema.safeParse([entry, entry]).success).toBe(false);
   });
 });

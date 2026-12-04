@@ -14,6 +14,7 @@ export type PlatformId = z.infer<typeof platformIdSchema>;
 /** Platforms that can be analyzed and generated for now (D-119). */
 export const LIVE_PLATFORM_IDS = ["n8n"] as const;
 export type LivePlatformId = (typeof LIVE_PLATFORM_IDS)[number];
+export const livePlatformIdSchema = z.enum(LIVE_PLATFORM_IDS);
 
 const LIVE_SET: ReadonlySet<string> = new Set<string>(LIVE_PLATFORM_IDS);
 

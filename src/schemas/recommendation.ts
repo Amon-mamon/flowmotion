@@ -3,7 +3,14 @@ import { z } from "zod";
 import { isAllowedNodeType, type AllowedNodeType } from "@/lib/n8n-catalog/allowlist";
 import { containsSchemeSeparator } from "@/lib/flowspec/expression";
 import { uuidSchema } from "@/schemas/api";
-import { platformSupportListSchema } from "@/schemas/platform";
+import { flowStatusSchema } from "@/schemas/flow-status";
+import {
+  LIVE_PLATFORM_IDS,
+  PLATFORM_IDS,
+  livePlatformIdSchema,
+  platformSupportListSchema,
+  type PlatformId,
+} from "@/schemas/platform";
 import { credentialNameSchema, serviceReadinessSchema } from "@/schemas/services";
 
 /**
@@ -133,6 +140,32 @@ export const recommendationDraftSchema = z.object({
 });
 export type RecommendationDraft = z.infer<typeof recommendationDraftSchema>;
 
+/**
+ * Phase 5a (D-133, contract section 11 "Phase 5a" B6b): the newest flow of a
+ * recommendation for one live platform.
+ */
+export const recommendationFlowSchema = z
+  .object({
+    platform: livePlatformIdSchema,
+    flowId: uuidSchema,
+    status: flowStatusSchema,
+  })
+  .strict();
+export type RecommendationFlow = z.infer<typeof recommendationFlowSchema>;
+
+/** True when every entry's platform comes strictly after the previous one in PLATFORM_IDS (so no duplicates). */
+export function isInPlatformOrder(list: readonly { platform: PlatformId }[]): boolean {
+  const positions = list.map((entry) => PLATFORM_IDS.indexOf(entry.platform));
+  return positions.every((position, index) => index === 0 || position > (positions[index - 1] ?? -1));
+}
+
+/** At most one entry per live platform, in PLATFORM_IDS order. */
+export const recommendationFlowListSchema = z
+  .array(recommendationFlowSchema)
+  .max(LIVE_PLATFORM_IDS.length)
+  .refine(isInPlatformOrder, { message: "at most one entry per platform, in PLATFORM_IDS order" });
+export type RecommendationFlowList = z.infer<typeof recommendationFlowListSchema>;
+
 /** Recommendation DTO (section 6). */
 export const recommendationSchema = z.object({
   id: uuidSchema,
@@ -147,8 +180,15 @@ export const recommendationSchema = z.object({
   nodeTypes: z.array(z.string()),
   rationale: z.string(),
   estimatedTokens: z.number().int().nonnegative(),
+  /**
+   * @deprecated D-133: derived from the newest flow of any platform (D-41).
+   * Read `flows` instead; removed in a later phase.
+   */
   status: recommendationStatusSchema,
-  /** null until Phase 3 generates a flow. */
+  /**
+   * @deprecated D-133: the newest flow of any platform; null when there is
+   * none. Read `flows` instead; removed in a later phase.
+   */
   flowId: uuidSchema.nullable(),
   /** Phase 3c: null column → "other". */
   category: automationCategorySchema,
@@ -160,6 +200,8 @@ export const recommendationSchema = z.object({
   readiness: serviceReadinessSchema,
   /** Phase 5a (D-128): computed by code at read time from trigger_kind and node_types; never stored. */
   platformSupport: platformSupportListSchema,
+  /** Phase 5a (D-133): newest flow per live platform; [] when the recommendation has no flow. */
+  flows: recommendationFlowListSchema,
 });
 export type Recommendation = z.infer<typeof recommendationSchema>;
 

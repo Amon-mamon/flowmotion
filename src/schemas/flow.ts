@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { isoDateTimeSchema, jobErrorCodeSchema, uuidSchema } from "@/schemas/api";
+import { flowStatusSchema } from "@/schemas/flow-status";
 import { platformIdSchema } from "@/schemas/platform";
 import { automationCategorySchema, automationSizeSchema } from "@/schemas/recommendation";
 import { serviceReadinessSchema, setupGuideSchema } from "@/schemas/services";
@@ -54,9 +55,7 @@ export const jsonValueSchema = z.custom<JsonValue>((value) => isJsonValue(value)
   message: "Not a JSON value",
 });
 
-export const FLOW_STATUSES = ["generating", "ready", "failed"] as const;
-export const flowStatusSchema = z.enum(FLOW_STATUSES);
-export type FlowStatus = z.infer<typeof flowStatusSchema>;
+export { FLOW_STATUSES, flowStatusSchema, type FlowStatus } from "@/schemas/flow-status";
 
 const checklistEntrySchema = z.object({
   /** Catalog credential name ("Slack") or placeholder token ("YOUR_SLACK_CHANNEL"). */

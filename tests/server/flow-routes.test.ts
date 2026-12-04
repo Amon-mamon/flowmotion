@@ -948,6 +948,66 @@ describe("GET /api/projects/:id/recommendations derives status from the newest f
   });
 });
 
+describe("GET /api/projects/:id/recommendations carries flows per live platform (Phase 5a, D-133, B6b)", () => {
+  const A = "f6000000-0000-4000-8000-00000000000a";
+  const B = "f6000000-0000-4000-8000-00000000000b";
+  const C = "f6000000-0000-4000-8000-00000000000c";
+  const D = "f6000000-0000-4000-8000-00000000000d";
+  const E = "f6000000-0000-4000-8000-00000000000e";
+  const F = "f6000000-0000-4000-8000-00000000000f";
+
+  async function list() {
+    const response = await getRecommendations(get(`/api/projects/${PROJECT_A}/recommendations`), ctx(PROJECT_A));
+    expect(response.status).toBe(200);
+    const data = recommendationsResponseSchema.parse((await json(response)).data);
+    return new Map(data.recommendations.map((item) => [item.id, item]));
+  }
+
+  beforeEach(() => {
+    state.tables.analyses = [{ id: ANALYSIS_1, project_id: PROJECT_A, user_id: USER_A, status: "done", finished_at: "2026-11-27T10:00:00+00:00", started_at: "2026-11-27T09:00:00+00:00" }];
+  });
+
+  it("no flow → []; one ready → one entry; failed then newer generating → only generating; equal created_at → larger id; one flows query", async () => {
+    state.tables.flows = [
+      flow(A, { recommendation_id: REC_2, status: "ready", created_at: "2026-11-27T10:00:00+00:00" }),
+      flow(B, { recommendation_id: REC_3, status: "failed", created_at: "2026-11-27T10:00:00+00:00" }),
+      flow(C, { recommendation_id: REC_3, status: "generating", created_at: "2026-11-27T11:00:00+00:00" }),
+      flow(D, { recommendation_id: REC_4, status: "failed", created_at: "2026-11-27T12:00:00+00:00" }),
+      flow(E, { recommendation_id: REC_4, status: "ready", created_at: "2026-11-27T12:00:00+00:00" }),
+      flow(FLOW_B, { user_id: USER_B, recommendation_id: REC_1, status: "ready", created_at: "2026-11-28T08:00:00+00:00" }),
+    ];
+    const byId = await list();
+    expect(byId.get(REC_1)).toMatchObject({ status: "new", flowId: null, flows: [] });
+    expect(byId.get(REC_2)?.flows).toEqual([{ platform: "n8n", flowId: A, status: "ready" }]);
+    expect(byId.get(REC_3)?.flows).toEqual([{ platform: "n8n", flowId: C, status: "generating" }]);
+    expect(byId.get(REC_4)?.flows).toEqual([{ platform: "n8n", flowId: E, status: "ready" }]);
+    // Deprecated fields keep the D-41 rule (same tie-break).
+    expect(byId.get(REC_3)).toMatchObject({ status: "selected", flowId: C });
+    expect(byId.get(REC_4)).toMatchObject({ status: "generated", flowId: E });
+    expect(state.order.filter((step) => step === "select:flows")).toHaveLength(1);
+    expect(state.selects.find((entry) => entry.table === "flows")?.columns).toContain("platform");
+  });
+
+  it("a stored non-live platform or an invalid value is skipped and logged; the list still parses; status/flowId still see it", async () => {
+    state.tables.flows = [
+      flow(A, { recommendation_id: REC_2, status: "ready", created_at: "2026-11-27T10:00:00+00:00" }),
+      flow(B, { recommendation_id: REC_2, status: "generating", platform: "make", created_at: "2026-11-27T11:00:00+00:00" }),
+      flow(C, { recommendation_id: REC_3, status: "failed", platform: "bogus", created_at: "2026-11-27T11:00:00+00:00" }),
+      flow(F, { recommendation_id: REC_4, status: "ready", platform: null, created_at: "2026-11-27T11:00:00+00:00" }),
+    ];
+    const byId = await list();
+    expect(byId.get(REC_2)?.flows).toEqual([{ platform: "n8n", flowId: A, status: "ready" }]);
+    expect(byId.get(REC_2)).toMatchObject({ status: "selected", flowId: B });
+    expect(byId.get(REC_3)).toMatchObject({ status: "new", flowId: C, flows: [] });
+    expect(byId.get(REC_4)).toMatchObject({ status: "generated", flowId: F, flows: [] });
+    expect(m.logInfo).toHaveBeenCalledWith("flows.platform_skipped", { flowId: B, known: true });
+    expect(m.logInfo).toHaveBeenCalledWith("flows.platform_skipped", { flowId: C, known: false });
+    expect(m.logInfo).toHaveBeenCalledWith("flows.platform_skipped", { flowId: F, known: false });
+    const logged = JSON.stringify(m.logInfo.mock.calls);
+    expect(logged).not.toContain("bogus");
+  });
+});
+
 describe("Phase 3c read paths (contract section 11 'Phase 3c' items 7-8)", () => {
   const HOW = {
     trigger: "Starts when a new order arrives.",

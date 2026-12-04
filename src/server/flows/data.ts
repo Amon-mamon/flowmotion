@@ -6,7 +6,7 @@ import { flowSize } from "@/lib/explain/size";
 import { parseStoredSignals } from "@/lib/services/detect";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { toIso, type NewestFlow } from "@/server/db-rows";
+import { toIso, type RecommendationFlows } from "@/server/db-rows";
 import { latestTestTags } from "@/server/flows/test-runs";
 import { ApiError } from "@/server/http";
 import { logServerInfo } from "@/server/log";
@@ -14,7 +14,7 @@ import type { Signal } from "@/schemas/analysis";
 import { jobErrorCodeSchema } from "@/schemas/api";
 import { flowStatusSchema, type FlowSummary } from "@/schemas/flow";
 import { flowSpecSchema } from "@/schemas/flowspec";
-import { PLATFORM_LABELS, platformIdSchema, type LivePlatformId } from "@/schemas/platform";
+import { PLATFORM_IDS, PLATFORM_LABELS, isLivePlatform, platformIdSchema, type LivePlatformId } from "@/schemas/platform";
 import { automationCategorySchema, type AutomationCategory, type AutomationSize } from "@/schemas/recommendation";
 
 /**
@@ -231,36 +231,71 @@ export async function listFlowSummaries(userId: string): Promise<FlowSummary[]> 
   return out;
 }
 
+/** Newer first: created_at desc, then id desc (contract section 6, D-133). */
+function isNewer(a: { at: number; id: string }, b: { at: number; id: string }): boolean {
+  return a.at !== b.at ? a.at > b.at : a.id > b.id;
+}
+
 /**
- * The newest flow per recommendation for a whole list in ONE query (D-41),
- * never one per row. Returns recommendation id → newest flow.
+ * The flows of every recommendation in a list in ONE query (D-41), never one
+ * per row. Returns recommendation id → { newest flow of any platform (for the
+ * deprecated status / flowId), newest flow per live platform in PLATFORM_IDS
+ * order (D-133) }. A row whose stored platform is not live or fails
+ * platformIdSchema is left out of `flows` and logged (id only), never fails
+ * the list.
  */
 export async function newestFlowsByRecommendation(
   userId: string,
   recommendationIds: readonly string[],
-): Promise<Map<string, NewestFlow>> {
-  const out = new Map<string, NewestFlow>();
+): Promise<Map<string, RecommendationFlows>> {
+  const out = new Map<string, RecommendationFlows>();
   if (recommendationIds.length === 0) return out;
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("flows")
-    .select("id, recommendation_id, status, created_at")
+    .select("id, recommendation_id, status, created_at, platform")
     .eq("user_id", userId)
     .in("recommendation_id", [...recommendationIds])
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
   if (error !== null) failed("flows select", error);
   const rows = z
-    .array(z.object({ id: z.uuid(), recommendation_id: z.uuid(), status: flowStatusSchema, created_at: timestamp }))
+    .array(
+      z.object({
+        id: z.uuid(),
+        recommendation_id: z.uuid(),
+        status: flowStatusSchema,
+        created_at: timestamp,
+        platform: z.unknown(),
+      }),
+    )
     .parse(data ?? []);
-  const newestAt = new Map<string, number>();
+  type Candidate = { at: number; id: string; status: (typeof rows)[number]["status"] };
+  const newest = new Map<string, Candidate>();
+  const perPlatform = new Map<string, Map<LivePlatformId, Candidate>>();
   for (const row of rows) {
     // Rows arrive newest first; the explicit compare keeps it right regardless of order.
-    const at = Date.parse(row.created_at);
-    const current = newestAt.get(row.recommendation_id);
-    if (current === undefined || at > current) {
-      newestAt.set(row.recommendation_id, at);
-      out.set(row.recommendation_id, { id: row.id, status: row.status });
+    const candidate: Candidate = { at: Date.parse(row.created_at), id: row.id, status: row.status };
+    const current = newest.get(row.recommendation_id);
+    if (current === undefined || isNewer(candidate, current)) newest.set(row.recommendation_id, candidate);
+    const platform = platformIdSchema.safeParse(row.platform);
+    if (!platform.success || !isLivePlatform(platform.data)) {
+      logServerInfo("flows.platform_skipped", { flowId: row.id, known: platform.success });
+      continue;
     }
+    const byPlatform = perPlatform.get(row.recommendation_id) ?? new Map<LivePlatformId, Candidate>();
+    const best = byPlatform.get(platform.data);
+    if (best === undefined || isNewer(candidate, best)) byPlatform.set(platform.data, candidate);
+    perPlatform.set(row.recommendation_id, byPlatform);
+  }
+  for (const [recommendationId, top] of newest) {
+    const byPlatform = perPlatform.get(recommendationId);
+    const flows = PLATFORM_IDS.flatMap((id) => {
+      if (!isLivePlatform(id)) return [];
+      const entry = byPlatform?.get(id);
+      return entry === undefined ? [] : [{ platform: id, flowId: entry.id, status: entry.status }];
+    });
+    out.set(recommendationId, { newest: { id: top.id, status: top.status }, flows });
   }
   return out;
 }

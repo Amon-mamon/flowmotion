@@ -286,6 +286,8 @@ function recommendation(
       { platform: "activepieces", supported: false, reason: "Coming soon" },
       { platform: "zapier", supported: false, reason: "Coming soon" },
     ],
+    // Phase 5a (backend item B6b, D-133): no flow yet, matching status "new" / flowId null.
+    flows: [],
     ...rest,
   });
 }
