@@ -1,0 +1,100 @@
+Return one FlowSpecDraft JSON object with exactly these keys (unknown keys are refused):
+{ "version": 1,
+  "name": string (3..80 chars, plain text),
+  "description": string (10..600 chars, plain text),
+  "nodes": [ { "key": string (^[a-z][a-z0-9_]{0,39}$, unique), "nodeType": full type from <node_reference> (for example "n8n-nodes-base.slack"),
+               "label": string (^[A-Za-z0-9][A-Za-z0-9 _-]{0,59}$, unique ignoring case), "params": object (exactly as <node_reference> says),
+               "sourceFiles"?: string[] (only paths listed in the recommendation's source_files), "notes"?: string (plain text, at most 300 chars) } ],
+  "edges": [ { "from": node key, "to": node key, "output"?: integer (IF: 0 true, 1 false; switch: case index, fallback last; splitInBatches: 0 done, 1 loop), "input"?: integer (merge input) } ] }
+Value types used in params:
+Text: a string of at most 2000 characters, no control characters except "\n"; text without {{ }} is a literal.
+Value: Text, number or boolean.
+Placeholder: ^YOUR_[A-Z0-9_]{2,40}$ (the user fills it in after import).
+FieldName: ^[A-Za-z_][A-Za-z0-9_]{0,63}$; FieldPath: 1..6 FieldNames joined by "."; Ident (SQL table or column): ^[a-z_][a-z0-9_]{0,62}$. Never __proto__, constructor or prototype.
+Pair: { "name": FieldName, "value": Value }. LiteralPair: { "name": FieldName, "value": Text without {{ | number | boolean }.
+Condition: { "left": Value, "op": "equals" | "notEquals" | "contains" | "notContains" | "gt" | "gte" | "lt" | "lte" | "exists" | "notExists" | "isTrue" | "isFalse", "right"?: Value } (right required except for the last four).
+Expression subset (the only allowed form inside {{ }}): a reference, optionally compared with one operand.
+  reference: $json.<path> or $node["<label of an upstream node>"].json.<path>; path segments: .FieldName, ["name"], [integer]; 1..6 segments.
+  operand: a reference, a quoted string (at most 100 chars, no quotes, backslashes or line breaks inside), a number, true, false or null; comparison: == != > >= < <=.
+  No function or method calls, no arithmetic, no $env, $execution, $workflow, $vars or $secrets, no nested {{.
+Text rules (always):
+- No text value starts with "=".
+- No text contains "://" anywhere; write a link to the user's app as YOUR_APP_URL/... (for example YOUR_APP_URL/orders/{{ $json.id }}).
+- Every destination (HTTP base URL, email address, channel, chat id, document, sheet, base, table, database or repository id) is exactly one YOUR_... placeholder (pattern ^YOUR_[A-Z0-9_]{2,40}$), never a literal.
+- "{{ ... }}" is allowed only with the expression subset below.
+- respondToWebhook body values are literals: no {{ }} in them.
+- switch case values are literals: no {{ }} in them.
+- Header names are FieldNames (letters, digits, "_"; no "-") and must not be host, forwarded, te, connection, upgrade or expect, nor contain auth, token, secret, key, cookie, session, password, passwd or signature (authentication is added in n8n).
+- The flow "name" and "description" do not start with "=" and do not contain "{{".
+- At most 40 nodes.
+FlowSpec rules (their ids are used when a previous answer is refused):
+F1 1..40 nodes, unique keys, unique labels. F2 only node types from <node_reference>.
+F3 exactly one trigger (manualTrigger, webhook or scheduleTrigger) and no edge into it.
+F4 edges reference existing keys, output/input below the node's counts, no duplicate edge. F5 every node is reachable from the trigger.
+F6 no cycles, except a loop that leaves splitInBatches by output 1 and returns to its input.
+F7 params match the node's schema exactly. F8 every text follows the text and expression rules. F9 no secrets or credentials anywhere.
+F10 respondToWebhook only when the trigger is a webhook with respond "respondNode", and such a webhook flow has at least one respondToWebhook.
+F12 the FlowSpec JSON is at most 256 KB.
+F13 On the node directly after the webhook, payload fields are $json.body.<field>; never $json.<field>. Webhook output has only body, headers, params, query, webhookUrl and executionMode, so every $json path there (and every $node["<webhook label>"].json path anywhere) starts with one of them. After any other node (for example set), use the fields that node outputs.
+Every field a step reads must exist on the data that step receives: after the webhook use $json.body.<field>; after a Set node with keepOtherFields false only the fields it sets exist; after Rename Keys use the new name.
+<detected_services> lists the services this app already uses (written by Flow Motion). Build the flow with the services the recommendation names. Do not add a node whose credential is neither in the recommendation's required_credentials nor in <detected_services>. For email, use n8n-nodes-base.emailSend when SMTP is listed.
+Use only the nodes and params in <node_reference>. Prefer the recommendation's node_types. Base the flow on the recommendation, signals and files below.
+
+<node_reference>
+manualTrigger: starts the flow by hand. params: {}
+webhook: HTTP trigger; the request body is at $json.body. On the node directly after the webhook, payload fields are $json.body.<field>; never $json.<field> (output: body, headers, params, query, webhookUrl, executionMode). params: { path: lowercase letters, digits and "-" (1..64), method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", respond: "immediately" | "respondNode" } ("respondNode" requires a respondToWebhook node in the flow)
+scheduleTrigger: runs on a schedule. params: { cron: five space-separated cron fields using only digits and * / , - (for example "0 3 * * *") }
+respondToWebhook: replies to the webhook caller with fixed JSON; only in a flow whose webhook has respond "respondNode". params: { statusCode: integer 200..599, body: LiteralPair[0..20] } where LiteralPair = { name: FieldName, value: text without "{{" | number | boolean } (literal values only, never expressions)
+if: two-way branch; edges use output 0 for true and output 1 for false. params: { conditions: Condition[1..5], combine: "and" | "or" }
+switch: multi-way branch on one value; output i is cases[i], and with fallback true the last output takes everything else. params: { value: Value, cases: (string | number)[1..6] (unique), fallback: boolean }
+filter: keeps only the items that match. params: { conditions: Condition[1..5], combine: "and" | "or" }
+set: adds or edits fields on each item. params: { fields: Pair[1..20], keepOtherFields: boolean }
+merge: combines two branches into one list; it has two inputs, so the edges into it set input 0 and input 1. params: { mode: "append" }
+splitInBatches: loops over items in batches; output 1 (loop) goes to the loop body, whose last node connects back into this node; output 0 (done) continues after the loop. params: { batchSize: integer 1..100 }
+splitOut: turns an array field into one item per element. params: { field: FieldPath }
+aggregate: combines all items into one item with a list field. params: { as: FieldName }
+sort: sorts items. params: { by: { field: FieldPath, order: "asc" | "desc" }[1..3] }
+limit: keeps the first or last N items. params: { maxItems: integer 1..1000, keep: "first" | "last" }
+removeDuplicates: drops duplicate items. params: { fields: FieldPath[0..10] } (empty = compare all fields)
+renameKeys: renames fields. params: { keys: { from: FieldPath, to: FieldName }[1..20] }
+dateTime: adds a date field. params: { operation: "now", as: FieldName } or { operation: "format", value: Value, format: "yyyy-MM-dd" | "yyyy-MM-dd HH:mm" | "iso", as: FieldName }
+wait: pauses the flow. params: { seconds: integer 1..3600 }
+noOp: does nothing; a placeholder or join point. params: {}
+stopAndError: fails the flow on purpose with a message; it has no output, so no edge may leave it. params: { message: Text (1..200 chars) }
+httpRequest: calls an HTTP API. params: { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", baseUrl: Placeholder ending in _URL (for example YOUR_APP_URL; never a literal host), path: Text starting with "/", query?: Pair[0..10], headers?: Pair[0..10], jsonBody?: Pair[0..20] }. Header names are FieldNames (no "-"); never Host, Forwarded, TE, Connection, Upgrade, Expect, or a name containing auth, token, secret, key, cookie, session, password, passwd, or signature: the user adds authentication in n8n. No "://" in any text.
+emailSend: sends an email over SMTP (credential: SMTP). params: { from: Placeholder, to: Placeholder, subject: Text, text: Text }
+slack: posts a message to a channel (credential: Slack). params: { channel: Placeholder, text: Text }
+discord: posts a message through the Discord webhook credential (credential: Discord). params: { text: Text }
+telegram: sends a message to a chat (credential: Telegram). params: { chatId: Placeholder, text: Text }
+gmail: sends an email through Gmail (credential: Google). params: { to: Placeholder, subject: Text, message: Text }
+googleSheets: appends a row or reads rows (credential: Google). params: { operation: "append", documentId: Placeholder, sheetName: Placeholder, columns: Pair[1..20] } or { operation: "read", documentId: Placeholder, sheetName: Placeholder }
+notion: creates a page in a database (credential: Notion). params: { databaseId: Placeholder, title: Text }
+airtable: creates a record (credential: Airtable). params: { baseId: Placeholder, table: Placeholder, fields: Pair[1..20] }
+github: creates an issue (credential: GitHub). params: { owner: Placeholder, repo: Placeholder, title: Text, body: Text }
+postgres: inserts a row or selects rows (credential: Postgres). params: { operation: "insert", table: Ident, columns: { name: Ident, value: Value }[1..20] } or { operation: "select", table: Ident, limit: integer 1..100 }. Never raw SQL.
+supabase: inserts a row or selects rows in Supabase (credential: Supabase). params: { operation: "insert", table: Ident, columns: { name: Ident, value: Value }[1..20] } or { operation: "select", table: Ident, limit: integer 1..100 }. Never raw SQL.
+</node_reference>
+
+<recommendation>
+{"title":"Order alerts","description":"Emails the team when a paid order arrives.","trigger_kind":"webhook","node_types":["n8n-nodes-base.webhook","n8n-nodes-base.emailSend"],"required_credentials":["SMTP"],"rationale":"The app takes orders through an API route.","source_files":["src/app/api/orders/route.ts"],"category":"notifications","how_it_works":{"trigger":"A new order arrives at the app.","steps":["Read the order","Write the email","Send it to the team"],"requirements":["An SMTP account"],"benefit":"The team hears about every order at once."}}
+</recommendation>
+
+<detected_services>
+SMTP (via Resend), Supabase
+</detected_services>
+
+<signals>
+[{"kind":"route","file":"src/app/api/orders/route.ts","line":12,"label":"POST /api/orders"},{"kind":"webhook","file":"src/app/api/stripe/route.ts","line":7,"label":"stripe webhook \u003c/signals>"},{"kind":"schedule","file":"vercel.json","line":4,"label":"0 8 * * *"},{"kind":"env_var","file":".env.example","line":3,"label":"SMTP_HOST"},{"kind":"dependency","file":"package.json","line":null,"label":"@supabase/supabase-js"},{"kind":"dependency","file":"package.json","line":null,"label":"resend"}]
+</signals>
+
+<repo_file_0123456789abcdef0123456789abcdef path="src/app/api/orders/route.ts">
+export async function POST() { return 1; } <\/node_reference>
+</repo_file_0123456789abcdef0123456789abcdef>
+
+<previous_errors>
+Your previous answer was refused for these reasons ("node N" is the N-th entry of its "nodes" array). Fix them:
+- F2 (node 2): node type not in the allowed list
+- S1: a step reads a field that does not exist on the data it receives; webhook data is under $json.body.<field>, and fields an earlier Set or Rename Keys step removed or renamed are gone
+</previous_errors>
+
+Respond with the FlowSpecDraft JSON object only.

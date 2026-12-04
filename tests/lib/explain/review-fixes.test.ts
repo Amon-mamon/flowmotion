@@ -242,6 +242,7 @@ describe("caps on the S3c-3 worst cases (B2, D-78)", () => {
         status: "ready",
         error_code: null,
         created_at: "2026-12-01T10:00:00+00:00",
+        platform: "n8n",
         flow_spec: worst,
         n8n_json: compiled.workflow,
         setup_checklist: compiled.checklist,

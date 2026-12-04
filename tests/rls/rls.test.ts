@@ -350,6 +350,21 @@ describe.skipIf(!configured)("RLS (skipped: no local Supabase)", () => {
     });
   });
 
+  describe("Phase 5a platforms (D-118, 20261205000000_phase5a_platforms.sql)", () => {
+    it("a flow inserted without platform reads 'n8n'", async () => {
+      const flow = await must(admin.from("flows").select("platform").eq("id", a.ids.flows).single());
+      expect(flow).toEqual({ platform: "n8n" });
+    });
+
+    it("a platform outside the four ids is refused by the check", async () => {
+      const flow = await admin.from("flows").update({ platform: "N8N" }).eq("id", a.ids.flows);
+      expect(flow.error?.code).toBe("23514");
+      const known = await admin.from("flows").update({ platform: "make" }).eq("id", a.ids.flows);
+      expect(known.error).toBeNull();
+      await admin.from("flows").update({ platform: "n8n" }).eq("id", a.ids.flows);
+    });
+  });
+
   it("concurrent link_github_installations calls of a user with no rows are serialised (S11-7 advisory lock)", async () => {
     const e = await seedUser("e");
     try {

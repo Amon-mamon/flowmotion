@@ -93,6 +93,7 @@ const flowRow = (id: string, overrides: Record<string, unknown> = {}) => ({
   catalog_version: "x",
   n8n_version: "x",
   test_spec: null,
+  platform: "n8n",
   ...overrides,
 });
 

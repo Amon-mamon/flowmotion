@@ -52,6 +52,7 @@ const flowRefSchema = z.object({
   user_id: z.uuid(),
   recommendation_id: z.uuid(),
   status: flowStatusSchema,
+  platform: z.string(),
 });
 
 const recommendationRefSchema = z.object({
@@ -192,7 +193,7 @@ export function createSupabaseWorkerDb(client: SupabaseClient): WorkerDb {
     async getFlow(id: string): Promise<FlowRef | null> {
       const { data, error } = await client
         .from("flows")
-        .select("id, user_id, recommendation_id, status")
+        .select("id, user_id, recommendation_id, status, platform")
         .eq("id", id)
         .maybeSingle();
       if (error !== null) fail("flows select", error);

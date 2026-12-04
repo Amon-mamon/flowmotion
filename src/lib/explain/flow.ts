@@ -46,7 +46,12 @@ function andList(parts: readonly string[]): string {
   return `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1] ?? ""}`;
 }
 
-export function explainFlow(spec: FlowSpec, checklist: SetupChecklist): FlowExplanation {
+/**
+ * Phase 5a (D-120): `platformLabel` names the platform in the two "Connect
+ * your <name> account in <platform>" sentences; the n8n platform passes "n8n",
+ * so the text is unchanged.
+ */
+export function explainFlow(spec: FlowSpec, checklist: SetupChecklist, platformLabel: string = "n8n"): FlowExplanation {
   const explained = spec.nodes.map((node) => ({ node, ...explainNode(node) }));
   const trigger = explained.find((item) => item.isTrigger);
   if (trigger === undefined) throw new ExplainError("no trigger");
@@ -95,8 +100,8 @@ export function explainFlow(spec: FlowSpec, checklist: SetupChecklist): FlowExpl
       label: credential.name,
       detail: capText(
         credential.usedBy.length === 0
-          ? `Connect your ${credential.name} account in n8n.`
-          : `Connect your ${credential.name} account in n8n on: ${joinLabels(credential.usedBy)}.`,
+          ? `Connect your ${credential.name} account in ${platformLabel}.`
+          : `Connect your ${credential.name} account in ${platformLabel} on: ${joinLabels(credential.usedBy)}.`,
         TEXT_MAX,
       ),
     })),

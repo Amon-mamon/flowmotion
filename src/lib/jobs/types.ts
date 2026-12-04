@@ -21,6 +21,7 @@ import {
   type TestLevel,
 } from "@/schemas/flow";
 import { flowSpecSchema, type FlowSpec } from "@/schemas/flowspec";
+import { LIVE_PLATFORM_IDS } from "@/schemas/platform";
 import { credentialNameSchema, serviceProviderSchema } from "@/schemas/services";
 import { MAX_PAYLOAD_FIELDS, payloadFieldSchema, testSpecSchema, type TestRunSource } from "@/schemas/test-run";
 import {
@@ -199,6 +200,11 @@ export const generateStateSchema = z.strictObject({
   finalDraft: z.boolean().default(false),
   /** Phase 4 (G4): built by `simulate`, re-checked by `persist`. */
   testSpec: testSpecSchema.optional(),
+  /**
+   * Phase 5a (P4, D-118): the flow's platform, set by `context` from
+   * `flows.platform`. Default so jobs queued before 5a parse.
+   */
+  platform: z.enum(LIVE_PLATFORM_IDS).default("n8n"),
 });
 export type GenerateState = z.infer<typeof generateStateSchema>;
 
@@ -268,6 +274,8 @@ export interface FlowRef {
   user_id: string;
   recommendation_id: string;
   status: FlowStatus;
+  /** Phase 5a (D-118): `flows.platform` as stored; resolved with `resolvePlatform` by `context` and re-read by `persist`. */
+  platform: string;
 }
 
 /** The recommendation fields the generation job uses (contract section 4 "Generation input"). */

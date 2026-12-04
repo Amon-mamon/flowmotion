@@ -1,6 +1,6 @@
 import { capFileText } from "@/lib/analysis/prompt";
 import { ModelProviderError, type AnalysisModel } from "@/lib/analysis/model/types";
-import { CompileError, compileFlow } from "@/lib/compiler";
+import { CompileError } from "@/lib/compiler";
 import { buildGenerationPrompt, GENERATION_MAX_OUTPUT_TOKENS } from "@/lib/generation/prompt";
 import { dedupeFeedback, feedbackAt, parseFlowSpecDraft } from "@/lib/generation/parse";
 import { extractPayloadFields } from "@/lib/generation/payload-fields";
@@ -20,13 +20,13 @@ import {
   type RecommendationRef,
   type WorkerDeps,
 } from "@/lib/jobs/types";
-import { CATALOG_VERSION, N8N_VERSION } from "@/lib/n8n-catalog/version";
+import { getPlatform, resolvePlatform } from "@/lib/platforms";
 import { classifyPath } from "@/lib/security/path-policy";
 import { scan } from "@/lib/security/secret-scanner";
 import { detectServices, parseStoredSignals } from "@/lib/services/detect";
 import type { TestSpec } from "@/schemas/test-run";
 import { buildTestRun, buildTestSpec, createDeadline, simulate, type SimulationResult } from "@/lib/simulator";
-import { assertExportSafe, ExportNotSafeError, validateWorkflow } from "@/lib/validator";
+import { ExportNotSafeError } from "@/lib/validator";
 import { signalSchema, type Signal } from "@/schemas/analysis";
 import type { JobErrorCode } from "@/schemas/api";
 import { jsonValueSchema, setupChecklistSchema } from "@/schemas/flow";
@@ -120,6 +120,12 @@ export function filterSignals(raw: readonly unknown[], sourceFiles: readonly str
 export async function stepContext(ctx: GenerateStepContext): Promise<GenerateOutcome> {
   const { deps, project, analysis, recommendation } = ctx;
   if (deps.model === null) return { kind: "end", errorCode: "AI_DISABLED" };
+  // Phase 5a (P4): the flow's stored platform, before any GitHub read (fail closed, not retried).
+  const platform = resolvePlatform(ctx.flow.platform);
+  if (platform === null) {
+    deps.log?.("flow.platform_unavailable", { jobId: ctx.jobId, flowId: ctx.flow.id });
+    return { kind: "end", errorCode: "INTERNAL" };
+  }
 
   const token = await installationToken(ctx);
   const repoId = await github(() => deps.github.getRepoId(token, project.repo_full_name));
@@ -180,6 +186,7 @@ export async function stepContext(ctx: GenerateStepContext): Promise<GenerateOut
       // G1 (P1): field names only, from the redacted snippets.
       payloadFields: extractPayloadFields(snippets),
       finalDraft: false,
+      platform: platform.id,
     },
   };
 }
@@ -197,6 +204,7 @@ function backToAi(state: GenerateState, feedback: readonly FeedbackEntry[]): Gen
     feedback: dedupeFeedback(feedback),
     payloadFields: state.payloadFields,
     finalDraft: false,
+    platform: state.platform,
     ...(state.bestValid === undefined ? {} : { bestValid: state.bestValid }),
   };
   return { kind: "next", step: "ai", state: next };
@@ -223,6 +231,7 @@ function fallbackToBestValid(ctx: GenerateStepContext, state: GenerateState, cod
       payloadFields: state.payloadFields,
       bestValid: state.bestValid,
       finalDraft: true,
+      platform: state.platform,
       spec: state.bestValid,
     },
   };
@@ -267,12 +276,14 @@ async function runGenerationCall(
   callSignal: AbortSignal,
 ): Promise<GenerateOutcome> {
   const { deps, state, recommendation } = ctx;
+  const platform = getPlatform(state.platform);
   const built = buildGenerationPrompt({
     recommendation,
     signals: state.signals,
     services: state.services,
     snippets: state.snippets,
     feedback: state.feedback,
+    platform,
   });
   const startedAt = Date.now();
   // D-35 (b): one `ai.failed` line per failed call or unusable output, five keys only.
@@ -317,7 +328,7 @@ async function runGenerationCall(
   });
   assertActive(ctx);
 
-  const parsed = parseFlowSpecDraft(output.text, recommendation.source_files);
+  const parsed = parseFlowSpecDraft(output.text, recommendation.source_files, platform);
   if (!parsed.ok) {
     logFailure(parsed.reason, null);
     deps.log?.("generate.feedback", {
@@ -340,6 +351,7 @@ async function runGenerationCall(
       feedback: [],
       payloadFields: state.payloadFields,
       finalDraft: false,
+      platform: state.platform,
       ...(state.bestValid === undefined ? {} : { bestValid: state.bestValid }),
       spec: parsed.spec,
     },
@@ -348,13 +360,13 @@ async function runGenerationCall(
 
 // --- compile, validate, persist -----------------------------------------------------
 
-/** `compile`: n8n JSON and setup checklist from `state.spec` (pure). */
+/** `compile`: the platform's file (n8n JSON) and setup checklist from `state.spec` (pure). */
 export async function stepCompile(ctx: GenerateStepContext): Promise<GenerateOutcome> {
   const { state } = ctx;
   if (state.spec === undefined) return backToAi(state, []);
   let compiled;
   try {
-    compiled = compileFlow(state.spec);
+    compiled = getPlatform(state.platform).compile(state.spec);
   } catch (error) {
     // A checked spec always compiles; anything else is our bug, not the model's.
     if (error instanceof CompileError) throw new StepError("INTERNAL", false, `compile ${error.reason}`);
@@ -364,7 +376,7 @@ export async function stepCompile(ctx: GenerateStepContext): Promise<GenerateOut
   return {
     kind: "next",
     step: "validate",
-    state: { ...state, n8nJson: jsonValueSchema.parse(compiled.workflow), checklist: compiled.checklist },
+    state: { ...state, n8nJson: jsonValueSchema.parse(compiled.file), checklist: compiled.checklist },
   };
 }
 
@@ -381,7 +393,8 @@ export async function stepValidate(ctx: GenerateStepContext): Promise<GenerateOu
   const nodes = state.spec.nodes;
   const indexByLabel = new Map(nodes.map((node, index) => [node.label, index]));
   const feedback: FeedbackEntry[] = [];
-  const result = validateWorkflow(state.n8nJson, state.checklist);
+  const platform = getPlatform(state.platform);
+  const result = platform.validate(state.n8nJson, state.checklist);
   if (!result.ok) {
     for (const error of result.errors) {
       // S3b-3: feedback names the node by position, never by its model-chosen key.
@@ -390,7 +403,7 @@ export async function stepValidate(ctx: GenerateStepContext): Promise<GenerateOu
     }
   } else {
     try {
-      assertExportSafe(state.n8nJson);
+      platform.assertExportSafe(state.n8nJson);
     } catch (error) {
       if (!(error instanceof ExportNotSafeError)) throw error;
       feedback.push({ rule: `EXPORT_${error.rule.toUpperCase() as Uppercase<typeof error.rule>}` });
@@ -485,21 +498,22 @@ function canonicalJson(value: unknown): string {
  * `assertExportSafe` once more. True only when everything holds.
  */
 function persistedOutputHolds(state: GenerateState & Required<Pick<GenerateState, "spec" | "n8nJson" | "checklist">>): boolean {
+  const platform = getPlatform(state.platform);
   let compiled;
   try {
-    compiled = compileFlow(state.spec);
+    compiled = platform.compile(state.spec);
   } catch (error) {
     if (error instanceof CompileError) return false;
     throw error;
   }
-  const workflow = jsonValueSchema.safeParse(compiled.workflow);
+  const workflow = jsonValueSchema.safeParse(compiled.file);
   const checklist = setupChecklistSchema.safeParse(compiled.checklist);
   if (!workflow.success || !checklist.success) return false;
   if (canonicalJson(workflow.data) !== canonicalJson(state.n8nJson)) return false;
   if (canonicalJson(checklist.data) !== canonicalJson(state.checklist)) return false;
-  if (!validateWorkflow(workflow.data, checklist.data).ok) return false;
+  if (!platform.validate(workflow.data, checklist.data).ok) return false;
   try {
-    assertExportSafe(workflow.data);
+    platform.assertExportSafe(workflow.data);
   } catch (error) {
     if (error instanceof ExportNotSafeError) return false;
     throw error;
@@ -525,7 +539,8 @@ export async function stepPersist(ctx: GenerateStepContext): Promise<GenerateOut
   }
   // A job that reached `persist` before Phase 4 has no TestSpec yet: simulate first.
   if (state.testSpec === undefined) return { kind: "next", step: "simulate", state };
-  if (!persistedOutputHolds({ ...state, spec, n8nJson, checklist })) {
+  // Phase 5a (P4): the state's platform must be the flow row's, read back for this step.
+  if (state.platform !== ctx.flow.platform || !persistedOutputHolds({ ...state, spec, n8nJson, checklist })) {
     deps.log?.("flow.persist_mismatch", { jobId: ctx.jobId, flowId: ctx.flow.id });
     return { kind: "end", errorCode: "INTERNAL" };
   }
@@ -543,6 +558,7 @@ export async function stepPersist(ctx: GenerateStepContext): Promise<GenerateOut
     return { kind: "end", errorCode: "INTERNAL" };
   }
   const result = simulate(spec, testSpec, { deadline });
+  const { versions } = getPlatform(state.platform);
   const built = buildTestRun({ spec, testSpec, result, checklist, source: "generation" });
   if (built.redacted > 0) deps.log?.("flow.test_redacted", { flowId: ctx.flow.id, count: built.redacted });
   if (built.droppedCases > 0) deps.log?.("flow.test_capped", { flowId: ctx.flow.id, count: built.droppedCases });
@@ -553,8 +569,8 @@ export async function stepPersist(ctx: GenerateStepContext): Promise<GenerateOut
     flow_spec: spec,
     n8n_json: n8nJson,
     setup_checklist: checklist,
-    catalog_version: CATALOG_VERSION,
-    n8n_version: N8N_VERSION,
+    catalog_version: versions.catalogVersion,
+    n8n_version: versions.platformVersion,
     test_spec: jsonValueSchema.parse(testSpec),
     status: "ready",
     error_code: null,

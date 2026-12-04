@@ -14,6 +14,7 @@ export function exportSlug(name: string): string {
   return slug === "" ? "flow" : slug;
 }
 
-export function exportFileName(name: string): string {
-  return `${exportSlug(name)}.n8n.json`;
+/** Phase 5a (D-120): the extension comes from the platform's export info (n8n ".n8n.json"). */
+export function exportFileName(name: string, extension: string = ".n8n.json"): string {
+  return `${exportSlug(name)}${extension}`;
 }

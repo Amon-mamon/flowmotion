@@ -250,6 +250,7 @@ export class FakeWorkerDb implements WorkerDb {
       user_id: USER,
       recommendation_id: RECOMMENDATION,
       status: "generating",
+      platform: "n8n",
       name: "Alert Slack on orders",
       error_code: null,
     });
@@ -283,7 +284,7 @@ export class FakeWorkerDb implements WorkerDb {
     const row = this.flows.get(id);
     return row === undefined
       ? null
-      : { id: row.id, user_id: row.user_id, recommendation_id: row.recommendation_id, status: row.status };
+      : { id: row.id, user_id: row.user_id, recommendation_id: row.recommendation_id, status: row.status, platform: row.platform };
   }
 
   async getRecommendation(id: string): Promise<RecommendationRef | null> {

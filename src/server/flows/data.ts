@@ -14,6 +14,7 @@ import type { Signal } from "@/schemas/analysis";
 import { jobErrorCodeSchema } from "@/schemas/api";
 import { flowStatusSchema, type FlowSummary } from "@/schemas/flow";
 import { flowSpecSchema } from "@/schemas/flowspec";
+import type { LivePlatformId } from "@/schemas/platform";
 import { automationCategorySchema, type AutomationCategory, type AutomationSize } from "@/schemas/recommendation";
 
 /**
@@ -34,7 +35,7 @@ export const FLOWS_LIST_LIMIT = 20;
 const timestamp = z.string();
 
 export const FLOW_SUMMARY_COLUMNS = "id, user_id, recommendation_id, name, status, error_code, created_at";
-export const FLOW_DETAIL_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec, n8n_json, setup_checklist, catalog_version, n8n_version, test_spec`;
+export const FLOW_DETAIL_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec, n8n_json, setup_checklist, catalog_version, n8n_version, test_spec, platform`;
 /** GET /api/flows also reads `flow_spec` to compute `size` for ready flows (Phase 3c). */
 export const FLOW_LIST_COLUMNS = `${FLOW_SUMMARY_COLUMNS}, flow_spec`;
 
@@ -60,6 +61,11 @@ export const flowDetailRowSchema = flowSummaryRowSchema.extend({
   n8n_version: z.string().nullable(),
   /** Phase 4 (D-107): null for Phase 3 flows until their first test run. */
   test_spec: z.unknown().nullable().default(null),
+  /**
+   * Phase 5a (D-118): stored text, resolved with `resolvePlatform` by the
+   * readers (an unknown or not-live value fails closed there, never here).
+   */
+  platform: z.string(),
 });
 export type FlowDetailRow = z.infer<typeof flowDetailRowSchema>;
 
@@ -334,6 +340,8 @@ export async function hasActiveFlow(userId: string, recommendationIds: readonly 
 export async function insertGeneratingFlows(input: {
   userId: string;
   recommendations: readonly { id: string; title: string }[];
+  /** Phase 5a (D-118): the analysis's platform, never changed after insert. */
+  platform: LivePlatformId;
 }): Promise<string[]> {
   const supabase = createAdminClient();
   const flowIds = input.recommendations.map(() => crypto.randomUUID());
@@ -344,6 +352,7 @@ export async function insertGeneratingFlows(input: {
       recommendation_id: rec.id,
       name: rec.title.slice(0, 120),
       status: "generating",
+      platform: input.platform,
     })),
   );
   if (inserted.error !== null) {

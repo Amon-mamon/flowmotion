@@ -18,6 +18,8 @@ describe("generateStateSchema", () => {
       // Phase 4 defaults (G1, G3): jobs queued before Phase 4 still parse.
       payloadFields: [],
       finalDraft: false,
+      // Phase 5a (P4): jobs queued before 5a parse as n8n.
+      platform: "n8n",
     });
   });
 

@@ -200,6 +200,7 @@ const flow = (id: string, overrides: Record<string, unknown> = {}) => ({
   setup_checklist: structuredClone(COMPILED.checklist),
   catalog_version: CATALOG_VERSION,
   n8n_version: N8N_VERSION,
+  platform: "n8n",
   ...overrides,
 });
 
@@ -310,6 +311,7 @@ describe("POST /api/recommendations/generate", () => {
         { id: REC_2, title: "Second" },
         { id: REC_1, title: "Top" },
       ],
+      platform: "n8n",
     });
     expect(m.scheduleWorkerTrigger).toHaveBeenCalledWith({ userId: USER_A });
     expect(m.audit.mock.calls).toEqual([

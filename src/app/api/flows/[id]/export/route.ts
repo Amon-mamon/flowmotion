@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
-import { assertExportSafe, ExportNotSafeError, validateWorkflow } from "@/lib/validator";
+import { resolvePlatform } from "@/lib/platforms";
+import { ExportNotSafeError } from "@/lib/validator";
+import { jsonValueSchema } from "@/schemas/flow";
 import { audit } from "@/server/audit";
 import { requireUser } from "@/server/auth";
 import { getFlowForUser } from "@/server/flows/data";
@@ -13,9 +15,11 @@ import { idParamSchema } from "@/schemas/project";
 /**
  * GET /api/flows/:id/export (Phase 3b). On success NOT the envelope: the
  * stored n8n JSON pretty-printed as an attachment. Checks: session → 10/min
- * (route `export`) → :id → owned (NOT_FOUND) → ready with JSON
- * (EXPORT_NOT_VALID) → validateWorkflow and assertExportSafe on the stored
- * JSON (D-50; EXPORT_NOT_VALID, logged by rule only) → audit `flow.export`.
+ * (route `export`) → :id → owned (NOT_FOUND) → the flow's platform is live
+ * and has file export (Phase 5a, D-120; else EXPORT_NOT_VALID) → ready with
+ * JSON (EXPORT_NOT_VALID) → the platform's validator and export-safety check
+ * on the stored JSON (D-50; EXPORT_NOT_VALID, logged by rule only) → audit
+ * `flow.export`. For n8n the bytes and headers are unchanged.
  */
 export const GET = withApi<{ id: string }>("flows.export", async (_request, context: RouteContext<{ id: string }>) => {
   const user = await requireUser();
@@ -23,9 +27,17 @@ export const GET = withApi<{ id: string }>("flows.export", async (_request, cont
   const { id } = parseParams(idParamSchema, await context.params);
   const row = await getFlowForUser(user.id, id);
   if (row === null) throw new ApiError("NOT_FOUND");
+  const platform = resolvePlatform(row.platform);
+  if (platform === null || !platform.export.fileAvailable) {
+    logServerInfo("flows.export", { flowId: row.id, code: "EXPORT_NOT_VALID", rule: "platform" });
+    throw new ApiError("EXPORT_NOT_VALID");
+  }
+  const fileExport = platform.export;
   if (row.status !== "ready" || row.n8n_json === null) throw new ApiError("EXPORT_NOT_VALID");
+  const file = jsonValueSchema.safeParse(row.n8n_json);
+  if (!file.success) throw new ApiError("EXPORT_NOT_VALID");
 
-  const validation = validateWorkflow(row.n8n_json, row.setup_checklist);
+  const validation = platform.validate(file.data, row.setup_checklist);
   if (!validation.ok) {
     logServerInfo("flows.export", {
       flowId: row.id,
@@ -35,7 +47,7 @@ export const GET = withApi<{ id: string }>("flows.export", async (_request, cont
     throw new ApiError("EXPORT_NOT_VALID");
   }
   try {
-    assertExportSafe(row.n8n_json);
+    platform.assertExportSafe(file.data);
   } catch (error) {
     if (!(error instanceof ExportNotSafeError)) throw error;
     logServerInfo("flows.export", { flowId: row.id, code: "EXPORT_NOT_VALID", rule: error.rule });
@@ -43,11 +55,11 @@ export const GET = withApi<{ id: string }>("flows.export", async (_request, cont
   }
 
   await audit(user.id, "flow.export", row.id);
-  return new NextResponse(`${JSON.stringify(row.n8n_json, null, 2)}\n`, {
+  return new NextResponse(fileExport.serialize(file.data), {
     status: 200,
     headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${exportFileName(row.name)}"`,
+      "Content-Type": fileExport.contentType,
+      "Content-Disposition": `attachment; filename="${exportFileName(row.name, fileExport.extension)}"`,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
     },

@@ -152,7 +152,7 @@ export function toAnalysisSummaryDto(
     startedAt: row.started_at === null ? null : toIso(row.started_at),
     finishedAt: row.finished_at === null ? null : toIso(row.finished_at),
     recommendationCount: analysisHasRecommendationCount(row) ? (counts.get(row.id) ?? 0) : null,
-    // TEMPORARY (Phase 5a B1): read from analyses.platform once the B2 migration lands.
+    // TEMPORARY (Phase 5a re-scope 2026-12-04): analyses have no platform column; awaiting the architect.
     platform: "n8n",
   };
 }
@@ -219,7 +219,7 @@ export function toAnalysisDto(row: AnalysisRow): Analysis {
     finishedAt: row.finished_at === null ? null : toIso(row.finished_at),
     // Phase 3d (D-93): derived at read time from the stored signals, no column.
     detectedServices: detectServices(signals),
-    // TEMPORARY (Phase 5a B1): read from analyses.platform once the B2 migration lands.
+    // TEMPORARY (Phase 5a re-scope 2026-12-04): analyses have no platform column; awaiting the architect.
     platform: "n8n",
   };
 }

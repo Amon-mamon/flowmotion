@@ -265,6 +265,7 @@ describe("parseDrafts (model output Zod validation)", () => {
       drafts: [],
       dropped: 0,
       droppedUnknownNodeTypes: 0,
+      droppedPlatform: 0,
       droppedOverCap: 0,
       howItWorksDropped: 0,
       droppedSecret: 0,

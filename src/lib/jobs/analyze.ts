@@ -7,11 +7,13 @@ import {
   REPO_FILE_TAG_SIZING,
   buildAnalysisPrompt,
   capFileText,
+  newRepoFileTag,
   estimateRecommendationTokens,
   fileBlock,
   parseDrafts,
 } from "@/lib/analysis/prompt";
 import { blockedTotal, selectFiles } from "@/lib/analysis/select";
+import { getPlatform, type AutomationPlatform } from "@/lib/platforms";
 import { checkValidity, pickManifestPaths } from "@/lib/analysis/validity";
 import { GitHubApiError } from "@/lib/github/errors";
 import { StepError, accessLost, toStepError } from "@/lib/jobs/errors";
@@ -332,6 +334,9 @@ export type AiFailureReason = ModelFailureReason | "empty_content" | "invalid_ou
 /** `ai`: one model call, usage_events row per response, drafts parsed with Zod. */
 export async function stepAi(ctx: StepContext): Promise<StepOutcome> {
   const { deps, state } = ctx;
+  // Phase 5a re-scope (2026-12-04): analysis is platform-neutral for now; the
+  // prompt and drafts use the n8n registry entry (byte-identical to pre-5a).
+  const platform = getPlatform("n8n");
   if (deps.model === null || !state.aiEnabled) {
     return { kind: "next", step: "persist", state: { ...state, snippets: [], aiSkipped: true } };
   }
@@ -344,17 +349,22 @@ export async function stepAi(ctx: StepContext): Promise<StepOutcome> {
   if (ctx.signal.aborted) call.abort();
   ctx.signal.addEventListener("abort", abortCall, { once: true });
   try {
-    return await runAiCall(ctx, deps.model, call.signal);
+    return await runAiCall(ctx, deps.model, platform, call.signal);
   } finally {
     clearTimeout(deadline);
     ctx.signal.removeEventListener("abort", abortCall);
   }
 }
 
-async function runAiCall(ctx: StepContext, model: AnalysisModel, callSignal: AbortSignal): Promise<StepOutcome> {
+async function runAiCall(
+  ctx: StepContext,
+  model: AnalysisModel,
+  platform: AutomationPlatform,
+  callSignal: AbortSignal,
+): Promise<StepOutcome> {
   const { deps, analysis, state } = ctx;
   await progress(ctx, "analyzing", 75);
-  const built = buildAnalysisPrompt(state.signals, state.snippets);
+  const built = buildAnalysisPrompt(state.signals, state.snippets, newRepoFileTag(), platform);
   const startedAt = Date.now();
   // D-35 (b): exactly one `ai.failed` line per failed model call or unusable
   // output, with these five keys only: never the provider, model id, message,
@@ -410,7 +420,7 @@ async function runAiCall(ctx: StepContext, model: AnalysisModel, callSignal: Abo
   if (output.text.trim() === "") throw invalid("empty_content");
   let drafts;
   try {
-    drafts = parseDrafts(output.text, built.sentPaths);
+    drafts = parseDrafts(output.text, built.sentPaths, platform);
   } catch (error) {
     if (error instanceof ModelOutputInvalidError) throw invalid("invalid_output");
     if (ctx.signal.aborted) throw new StepAbortedError();
@@ -423,6 +433,7 @@ async function runAiCall(ctx: StepContext, model: AnalysisModel, callSignal: Abo
     dropped: drafts.dropped,
     droppedOverCap: drafts.droppedOverCap,
     droppedUnknownNodeTypes: drafts.droppedUnknownNodeTypes,
+    droppedPlatform: drafts.droppedPlatform,
     howItWorksDropped: drafts.howItWorksDropped,
     droppedSecret: drafts.droppedSecret,
   });

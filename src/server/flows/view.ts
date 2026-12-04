@@ -1,13 +1,12 @@
 import "server-only";
 
 import { layoutFlow } from "@/lib/compiler/layout";
-import { explainFlow } from "@/lib/explain/flow";
 import { flowSize } from "@/lib/explain/size";
 import { normalizeEdges } from "@/lib/flowspec/graph";
 import { importVerified } from "@/lib/n8n-catalog/import-verified";
 import { nodeProfile } from "@/lib/n8n-catalog/profiles";
+import { resolvePlatform, type AutomationPlatform } from "@/lib/platforms";
 import { computeReadiness } from "@/lib/services/readiness";
-import { buildSetupGuide } from "@/lib/setup-guides/build";
 import { toIso } from "@/server/db-rows";
 import { parseJobErrorCode, type FlowDetailRow, type FlowLinks } from "@/server/flows/data";
 import { logServerInfo } from "@/server/log";
@@ -24,6 +23,7 @@ import {
 } from "@/schemas/flow";
 import type { TestRunSummary } from "@/schemas/test-run";
 import { flowSpecSchema, type FlowSpec } from "@/schemas/flowspec";
+import { platformIdSchema, type PlatformId } from "@/schemas/platform";
 import {
   serviceReadinessSchema,
   setupGuideSchema,
@@ -87,6 +87,7 @@ export function drawFlowSpec(spec: FlowSpec): Drawn | null {
  * of the page still works.
  */
 function buildServicesView(
+  platform: AutomationPlatform,
   flowId: string,
   spec: FlowSpec,
   checklist: SetupChecklist,
@@ -100,7 +101,7 @@ function buildServicesView(
         detected,
       ),
     );
-    const guide = setupGuideSchema.safeParse(buildSetupGuide({ flowId, spec, checklist, explanation, detected }));
+    const guide = setupGuideSchema.safeParse(platform.buildSetupGuide({ flowId, spec, checklist, explanation, detected }));
     if (readiness.success && guide.success) return { readiness: readiness.data, setupGuide: guide.data };
   } catch {
     // Falls through to the logged fallback.
@@ -115,6 +116,12 @@ export function buildFlowDetail(
   detected: readonly DetectedService[] = [],
   latestTestRun: TestRunSummary | null = null,
 ): FlowDetail {
+  // Phase 5a (D-118, D-120): the flow's platform; unknown or not live → the
+  // checklist-derived fields are built like STORED_FLOW_UNREADABLE.
+  const platform = resolvePlatform(row.platform);
+  const parsedPlatform = platformIdSchema.safeParse(row.platform);
+  // A value outside the four ids cannot pass the database check; "n8n" only keeps the DTO parseable.
+  const platformId: PlatformId = parsedPlatform.success ? parsedPlatform.data : "n8n";
   const parsedSpec = row.flow_spec === null ? null : flowSpecSchema.safeParse(row.flow_spec);
   const spec = parsedSpec?.success === true ? parsedSpec.data : null;
   let drawn: Drawn | null = null;
@@ -125,12 +132,12 @@ export function buildFlowDetail(
     const parsedChecklist = setupChecklistSchema.safeParse(row.setup_checklist);
     drawn = spec === null ? null : drawFlowSpec(spec);
     checklist = parsedChecklist.success ? parsedChecklist.data : null;
-    if (spec !== null && drawn !== null && checklist !== null) {
+    if (platform !== null && spec !== null && drawn !== null && checklist !== null) {
       // Phase 3c (D-73, D-75): built by code at read time, never by the model.
       // The caps are applied by code (D-78); the result is still parsed here
       // so the client can never receive an explanation its schema rejects.
       try {
-        const builtExplanation = flowExplanationSchema.safeParse(explainFlow(spec, checklist));
+        const builtExplanation = flowExplanationSchema.safeParse(platform.explain(spec, checklist));
         const builtSize = flowSizeInfoSchema.safeParse(flowSize(spec));
         explanation = builtExplanation.success ? builtExplanation.data : null;
         size = builtSize.success ? builtSize.data : null;
@@ -148,8 +155,8 @@ export function buildFlowDetail(
     }
   }
   const services =
-    spec !== null && checklist !== null && explanation !== null
-      ? buildServicesView(row.id, spec, checklist, explanation, detected)
+    platform !== null && spec !== null && checklist !== null && explanation !== null
+      ? buildServicesView(platform, row.id, spec, checklist, explanation, detected)
       : { readiness: null, setupGuide: null };
   return {
     id: row.id,
@@ -163,7 +170,8 @@ export function buildFlowDetail(
     errorCode: parseJobErrorCode(row.error_code),
     n8nVersion: row.n8n_version,
     catalogVersion: row.catalog_version,
-    importVerified: importVerified(),
+    // R3a-9: n8n only; importVerified stays outside the platform interface.
+    importVerified: platformId === "n8n" && platform !== null ? importVerified() : false,
     nodes: drawn?.nodes ?? [],
     edges: drawn?.edges ?? [],
     checklist,
@@ -175,7 +183,6 @@ export function buildFlowDetail(
     explanation,
     readiness: services.readiness,
     setupGuide: services.setupGuide,
-    // TEMPORARY (Phase 5a B1): read from flows.platform once the B2 migration lands.
-    platform: "n8n",
+    platform: platformId,
   };
 }

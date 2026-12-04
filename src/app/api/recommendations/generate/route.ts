@@ -84,6 +84,8 @@ export const POST = withApi("recommendations.generate", async (request) => {
       if (rec === undefined) throw new ApiError("NOT_FOUND");
       return { id: rec.id, title: rec.title };
     }),
+    // TEMPORARY (Phase 5a re-scope 2026-12-04): the generate body will carry the platform.
+    platform: "n8n",
   });
   const grant = await consumeDailyCapAllOrNothing(user.id, "generate", ids.length, {
     onRefused: async () => {

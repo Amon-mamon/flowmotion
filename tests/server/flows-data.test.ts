@@ -47,7 +47,7 @@ import { deleteRequestFlows, insertGenerateJobs, insertGeneratingFlows } from "@
 
 /** The old two-step helper, composed from the split functions the route uses. */
 async function createFlowsWithJobs(input: { userId: string; recommendations: readonly { id: string; title: string }[] }) {
-  const ids = await insertGeneratingFlows(input);
+  const ids = await insertGeneratingFlows({ ...input, platform: "n8n" });
   await insertGenerateJobs(input.userId, ids);
   return ids;
 }
@@ -71,8 +71,8 @@ describe("createFlowsWithJobs", () => {
     const [flows, jobs] = calls.log;
     expect(flows).toMatchObject({ table: "flows", op: "insert" });
     expect(flows?.payload).toEqual([
-      { id: ids[0], user_id: USER, recommendation_id: RECS[0]?.id, name: "One", status: "generating" },
-      { id: ids[1], user_id: USER, recommendation_id: RECS[1]?.id, name: "Two", status: "generating" },
+      { id: ids[0], user_id: USER, recommendation_id: RECS[0]?.id, name: "One", status: "generating", platform: "n8n" },
+      { id: ids[1], user_id: USER, recommendation_id: RECS[1]?.id, name: "Two", status: "generating", platform: "n8n" },
     ]);
     expect(jobs?.payload).toEqual(
       ids.map((id) => ({ user_id: USER, kind: "generate", ref_id: id, status: "queued", step: "context" })),
@@ -104,7 +104,7 @@ describe("createFlowsWithJobs", () => {
 
 describe("insertGeneratingFlows / deleteRequestFlows (D-67)", () => {
   it("inserts flows only: no job row until the route's cap check passed", async () => {
-    await insertGeneratingFlows({ userId: USER, recommendations: RECS });
+    await insertGeneratingFlows({ userId: USER, recommendations: RECS, platform: "n8n" });
     expect(calls.log.map((entry) => [entry.table, entry.op])).toEqual([["flows", "insert"]]);
   });
 

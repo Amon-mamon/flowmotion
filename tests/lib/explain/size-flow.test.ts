@@ -300,8 +300,9 @@ describe("source rules (contract section 11 'Phase 3c' item 8; review fixes B9, 
     expect(importsOf(fixture, 'import { x } from "zod";')).toEqual([null]);
   });
 
-  it("src/lib/explain/flow.ts is imported only by view.ts; size.ts only by view.ts and data.ts (D-84)", () => {
-    expect(importers("src/lib/explain/flow")).toEqual(["src/server/flows/view.ts"]);
+  it("src/lib/explain/flow.ts is imported only by the n8n platform adapter (Phase 5a, D-120); size.ts only by view.ts and data.ts (D-84)", () => {
+    // Phase 5a (D-120): view.ts reaches explainFlow through the platform registry.
+    expect(importers("src/lib/explain/flow")).toEqual(["src/lib/platforms/n8n.ts"]);
     // GET /api/flows computes the list size in data.ts (contract section 6); never worker code.
     expect(importers("src/lib/explain/size")).toEqual(["src/server/flows/data.ts", "src/server/flows/view.ts"]);
   });
@@ -327,14 +328,16 @@ describe("source rules (contract section 11 'Phase 3c' item 8; review fixes B9, 
       expect(text).not.toMatch(/\bnew Date\b|Date\.now|toLocale|Intl\./);
     }
   });
-  it("Phase 3d B7: src/lib/setup-guides/** is imported only by view.ts (and its own files)", () => {
+  it("Phase 3d B7 / Phase 5a: src/lib/setup-guides/** is imported only by the n8n platform adapter (and its own files)", () => {
     const outside = (target: string) =>
       importers(target).filter((file) => !file.startsWith("src/lib/setup-guides/"));
     for (const target of ["src/lib/setup-guides/build", "src/lib/setup-guides/content", "src/lib/setup-guides/hints", "src/lib/setup-guides/version"]) {
       const users = outside(target);
-      expect(users.every((file) => file === "src/server/flows/view.ts")).toBe(true);
+      expect(users.every((file) => file === "src/lib/platforms/n8n.ts" || file === "src/lib/platforms/types.ts")).toBe(true);
     }
-    expect(outside("src/lib/setup-guides/build")).toEqual(["src/server/flows/view.ts"]);
+    // Phase 5a (D-120): view.ts reaches buildSetupGuide through the platform registry
+    // (types.ts imports only the BuildSetupGuideInput type).
+    expect(outside("src/lib/setup-guides/build")).toEqual(["src/lib/platforms/n8n.ts", "src/lib/platforms/types.ts"]);
   });
 
   it("Phase 3d B7: no worker file imports setup guides; services/** and setup-guides/** import nothing from src/server or next", () => {

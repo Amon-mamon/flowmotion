@@ -81,8 +81,25 @@ function sortErrors(errors: FlowSpecError[]): FlowSpecError[] {
     .map((item) => item.error);
 }
 
-export function checkFlowSpec(draft: FlowSpecDraft): CheckFlowSpecResult {
+/**
+ * Phase 5a (P4, D-122): the platform limits `checkFlowSpec` applies. `F2`
+ * also requires a node type in `steps`; `F1` caps nodes at
+ * `capabilities.maxSteps` (never above MAX_FLOW_NODES). A structural type so
+ * this module does not import the registry; `AutomationPlatform` satisfies it.
+ */
+export interface FlowSpecPlatformLimits {
+  steps: readonly string[];
+  capabilities: { maxSteps: number };
+}
+
+/** The whole catalog and the FlowSpec cap: the n8n platform's limits (pre-5a behaviour). */
+const CATALOG_LIMITS: FlowSpecPlatformLimits = { steps: [], capabilities: { maxSteps: MAX_FLOW_NODES } };
+
+export function checkFlowSpec(draft: FlowSpecDraft, platform?: FlowSpecPlatformLimits): CheckFlowSpecResult {
   const errors: FlowSpecError[] = [];
+  const limits = platform ?? CATALOG_LIMITS;
+  const platformSteps: ReadonlySet<string> | null = platform === undefined ? null : new Set(platform.steps);
+  const maxNodes = Math.min(MAX_FLOW_NODES, limits.capabilities.maxSteps);
   const nodes = draft.nodes;
 
   // F12 first: it bounds the work every other rule does.
@@ -94,7 +111,7 @@ export function checkFlowSpec(draft: FlowSpecDraft): CheckFlowSpecResult {
   }
 
   // F1: 1..40 nodes, unique keys, unique labels (case-insensitive).
-  if (nodes.length < 1 || nodes.length > MAX_FLOW_NODES) errors.push({ rule: "F1" });
+  if (nodes.length < 1 || nodes.length > maxNodes) errors.push({ rule: "F1" });
   const keys = new Set<string>();
   const labels = new Set<string>();
   for (const node of nodes) {
@@ -106,7 +123,11 @@ export function checkFlowSpec(draft: FlowSpecDraft): CheckFlowSpecResult {
 
   // F2: allowlisted node types only.
   for (const node of nodes) {
-    if (!isAllowedNodeType(node.nodeType) || nodeProfile(node.nodeType) === undefined) {
+    if (
+      !isAllowedNodeType(node.nodeType) ||
+      nodeProfile(node.nodeType) === undefined ||
+      (platformSteps !== null && !platformSteps.has(node.nodeType))
+    ) {
       errors.push({ rule: "F2", nodeKey: node.key });
     }
   }

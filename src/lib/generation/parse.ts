@@ -1,4 +1,4 @@
-import { checkFlowSpec } from "@/lib/flowspec/check";
+import { checkFlowSpec, type FlowSpecPlatformLimits } from "@/lib/flowspec/check";
 import { FEEDBACK_MAX_NODE_POSITION, GENERATE_MAX_FEEDBACK, type FeedbackEntry } from "@/lib/jobs/types";
 import { flowSpecDraftSchema, type FlowSpec } from "@/schemas/flowspec";
 
@@ -129,7 +129,11 @@ function indexOfKey(nodes: readonly { key: string }[], key: string | undefined):
  * (no scan, no `JSON.parse` on over-long text), empty check, first JSON
  * object, `tests` dropped (Phase 4), sourceFiles filter, Zod, then `checkFlowSpec`.
  */
-export function parseFlowSpecDraft(text: string, allowedSourceFiles: readonly string[]): ParseFlowSpecResult {
+export function parseFlowSpecDraft(
+  text: string,
+  allowedSourceFiles: readonly string[],
+  platform?: FlowSpecPlatformLimits,
+): ParseFlowSpecResult {
   if (text.length > MAX_RESPONSE_CHARS) return fail("invalid_output", [{ rule: "F12" }]);
   if (text.trim() === "") return fail("empty_content", [{ rule: "EMPTY" }]);
 
@@ -146,7 +150,7 @@ export function parseFlowSpecDraft(text: string, allowedSourceFiles: readonly st
     return fail("invalid_output", entries.length > 0 ? entries : [{ rule: "SCHEMA" }]);
   }
 
-  const checked = checkFlowSpec(parsed.data);
+  const checked = checkFlowSpec(parsed.data, platform);
   if (!checked.ok) {
     return fail(
       "invalid_output",
