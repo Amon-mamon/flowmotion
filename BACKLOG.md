@@ -5,6 +5,7 @@ Single list for "what is still not built?". Update it whenever something is defe
 Last updated: 2026-12-02 (after Phase 3c and landing hero restore).
 
 ## Planned and approved (build order)
+- **Now:** Phase 4 test engine (being scoped 2026-12-04). **Then: multi-platform** (owner 2026-12-04): platform chosen once (account, per-project override), analysis + recommendations only for the chosen platform, platforms added one at a time (proposed Make → Activepieces → Zapier guided build; owner to confirm). See FEATURE-PROPOSAL.md item 4b.
 0. **Flow updates (next, owner 2026-12-02):** in-app notification + "Update flow" when a push changes a flow's source files; updates are versions of the same flow (v1 stays downloadable); updates count against the daily cap; new automations suggested on push, linked to existing flows. Details in README-RESUME.md "NEXT TOPIC". Then landing L3, worker deploy, Phase 4.
 1. ~~Phase 1.2: GitHub account isolation~~ done 2026-11-27 (D-43..D-45). Owner and teammate must each click "Refresh repository access" once.
 2. ~~Phase 3a review fixes~~ done 2026-11-28; Phase 3a complete, 3b security gate passed. Open low: R3aR-3 (architect records the backend deviations in security.md / testing.md).

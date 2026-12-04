@@ -16,6 +16,8 @@ Open this file first in a new Claude Code session, then paste the prompt at the 
 - Deno is installed at `~/.deno/bin` for `npm run check:worker-deno`.
 - Rules: no Artifacts/Docs/cloud/remote sessions or anything visible on the account (private project); never open `.env*`; Word files in `documents/` are never committed; new packages must be at least 2 weeks old.
 
+**2026-12-04:** Phase 4 test engine started (architect scoping). Owner decided **multi-platform comes right after the test engine**: platform chosen once (account, per-project override), analysis and all recommendations only for that platform (FEATURE-PROPOSAL.md item 4b). Platform order to confirm (proposed Make → Activepieces → Zapier guided build).
+
 **NEXT (in order, FEATURE-PROPOSAL.md "FINAL ROADMAP"):**
 1. **Test engine before export (Phase 4, moved earlier).** Proposed to the owner 2026-12-03, waiting for "go": "Run test" on sample data built by our code from the app's real field names; nodes simulated (nothing real sent); ✓/✗ per step with what would be sent; badges Valid / Simulated (all branches covered); failing test feeds back to the AI within the 3-call cap; results stored in `flow_test_runs` (needs a migration). Claude: simulator engine (safe expression evaluator, 32 node fakes, sample-data builder, checks, tests). OpenCode: Run test panel, results UI, badges, results in Review before export. Estimate 500-700k tokens. Start with the architect (contract section 11 Phase 4, docs/testing.md).
 2. **Flow updates** (owner decisions in the 2026-12-02 section below): "Check for updates" button on project card/page, in-app notification, "Update flow", versions linked to v1, What changed, new automations suggested; counts against daily cap.
