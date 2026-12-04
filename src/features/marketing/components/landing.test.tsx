@@ -108,7 +108,7 @@ describe("Landing page copy (exact, from design.md)", () => {
   });
 
   it("hero heading, lead, tag, and buttons", () => {
-    expect(HERO.heading).toBe("Turn your repository into working n8n automations.");
+    expect(HERO.heading).toBe("Turn your repository into working automations.");
     expect(HERO.lead).toBe(
       "Flow Motion reads your code safely, finds what to automate, and builds the workflows for you.",
     );

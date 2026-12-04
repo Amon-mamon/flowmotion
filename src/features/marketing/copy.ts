@@ -19,7 +19,7 @@ export const HEADER = {
 
 export const HERO = {
   tag: "Read-only GitHub access",
-  heading: "Turn your repository into working n8n automations.",
+  heading: "Turn your repository into working automations.",
   lead: "Flow Motion reads your code safely, finds what to automate, and builds the workflows for you.",
   primary: { label: "Get started", href: "/signup" },
   secondary: { label: "See how it works", href: "#how-it-works" },
