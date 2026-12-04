@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CategoryBadge } from "@/features/automation/components/category-badge";
 import { SizeBadge } from "@/features/automation/components/size-badge";
 import { FLOW_COPY } from "@/features/flows/copy";
+import { LevelBadge, TestProblemsBadge } from "@/features/flows/components/level-badge";
 import type { FlowStatus, FlowSummary } from "@/features/flows/schemas";
 import { formatDate } from "@/hooks/use-format-date";
 
@@ -56,11 +57,17 @@ export function FlowList({ flows }: { flows: readonly FlowSummary[] }) {
                 </div>
                 <span className="truncate font-mono text-xs text-muted-foreground">{flow.repoFullName}</span>
               </div>
-              <div className="flex shrink-0 items-center gap-4 text-sm">
+              <div className="flex shrink-0 flex-wrap items-center gap-4 text-sm">
                 <span className="inline-flex items-center gap-1.5" data-status={flow.status}>
                   <Icon aria-hidden="true" className={`size-4 ${iconClass}`} />
                   {label}
                 </span>
+                {flow.status === "ready" ? (
+                  <>
+                    <LevelBadge level={flow.testLevel ?? "valid"} compact />
+                    {flow.testPassed === false ? <TestProblemsBadge /> : null}
+                  </>
+                ) : null}
                 <span className="text-muted-foreground">{formatDate(flow.createdAt)}</span>
               </div>
             </Link>

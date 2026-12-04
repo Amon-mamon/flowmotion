@@ -11,10 +11,12 @@ import {
   generateResponseSchema,
   type FlowStatus,
 } from "@/features/flows/schemas";
+import { testRunResponseSchema } from "@/schemas/test-run";
 
 export const flowKeys = {
   list: () => ["flows"] as const,
   detail: (flowId: string) => ["flows", flowId] as const,
+  test: (flowId: string) => ["flows", flowId, "test"] as const,
 };
 
 /** Poll interval while a flow is `generating` (design.md "Flow page"). */
@@ -47,6 +49,42 @@ export function useFlows() {
     queryKey: flowKeys.list(),
     queryFn: ({ signal }) => apiFetch("/api/flows", flowsResponseSchema, { signal }),
     select: (data) => data.flows,
+  });
+}
+
+/**
+ * `GET /api/flows/:id/test` → the newest run, or null (Phase 4, D-108).
+ * Fetched only when `enabled` is true (the Test tab controls it); no polling.
+ */
+export function useTestRun(flowId: string, enabled = true) {
+  return useQuery({
+    queryKey: flowKeys.test(flowId),
+    queryFn: ({ signal }) =>
+      apiFetch(`/api/flows/${id(flowId)}/test`, testRunResponseSchema, { signal }),
+    enabled,
+    refetchInterval: false,
+  });
+}
+
+/**
+ * `POST /api/flows/:id/test` → the run just made (HTTP 201, D-108). The UI
+ * calls it once per click; on success the fresh run goes into the `useTestRun`
+ * cache and the flow and list caches are invalidated so their level updates.
+ */
+export function useRunTest(flowId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      apiFetch(`/api/flows/${id(flowId)}/test`, testRunResponseSchema, { method: "POST" }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(flowKeys.test(flowId), data);
+      // `exact` keeps these two invalidations from matching the test query
+      // itself (its key starts with `["flows", flowId]`).
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: flowKeys.detail(flowId), exact: true }),
+        queryClient.invalidateQueries({ queryKey: flowKeys.list(), exact: true }),
+      ]);
+    },
   });
 }
 

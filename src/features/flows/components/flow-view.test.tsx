@@ -36,12 +36,17 @@ vi.mock("next/navigation", async () => {
 import { FlowView } from "@/features/flows/components/flow-view";
 import {
   ALL_WARNINGS,
+  bugSummary,
   failedFlows,
   generatingFlow,
   guideFlow,
+  internalSummary,
+  limitSummary,
   minimalFlow,
+  partialSummary,
   readyExplanation,
   readyFlow,
+  simulatedSummary,
   verifiedFlow,
 } from "@/features/flows/fixtures";
 import { JOB_ERROR_CODES, type FlowDetail, type JobErrorCode } from "@/features/flows/schemas";
@@ -875,5 +880,61 @@ describe("FlowView: tabs and the Setup guide tab (Phase 3d)", () => {
     fireEvent.click(setupTab());
     expect(screen.getByText("Used by <b>Send receipt</b>")).toBeInTheDocument();
     expect(document.querySelector("b")).toBeNull();
+  });
+});
+
+describe("FlowView: header level block (Phase 4, D-106/D-108)", () => {
+  const levelBlock = () => screen.findByTestId("flow-level");
+
+  it("a simulated run shows Simulated and the required sentence", async () => {
+    const flow = { ...readyFlow, latestTestRun: simulatedSummary };
+    serve(flow);
+    view(flow);
+    const level = within(await levelBlock());
+    expect(level.getByText("Simulated")).toHaveAttribute("data-level", "simulated");
+    expect(
+      level.getByText(
+        "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ.",
+      ),
+    ).toBeInTheDocument();
+    expect(level.getByText("Compatible with n8n 1.74")).toBeInTheDocument();
+  });
+
+  it("a passing Valid run with partial coverage says some branches were not tested", async () => {
+    const flow = { ...readyFlow, latestTestRun: partialSummary };
+    serve(flow);
+    view(flow);
+    const level = within(await levelBlock());
+    expect(level.getByText("Valid")).toHaveAttribute("data-level", "valid");
+    expect(
+      level.getByText(
+        "Passed Flow Motion's structure checks and its test on mock data. Some branches were not tested.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("a failing run keeps Valid and says the last test found problems", async () => {
+    const flow = { ...readyFlow, latestTestRun: bugSummary };
+    serve(flow);
+    view(flow);
+    const level = within(await levelBlock());
+    expect(level.getByText("Valid")).toHaveAttribute("data-level", "valid");
+    expect(
+      level.getByText("Passed Flow Motion's structure checks. The last test on mock data found problems."),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["limit", limitSummary],
+    ["internal", internalSummary],
+  ] as const)("a run error (%s) says the test could not finish", async (_error, summary) => {
+    const flow = { ...readyFlow, latestTestRun: summary };
+    serve(flow);
+    view(flow);
+    const level = within(await levelBlock());
+    expect(level.getByText("Valid")).toHaveAttribute("data-level", "valid");
+    expect(
+      level.getByText("Passed Flow Motion's structure checks. The last test on mock data could not finish."),
+    ).toBeInTheDocument();
   });
 });

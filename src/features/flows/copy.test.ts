@@ -25,6 +25,16 @@ describe("flow copy (design.md exact strings)", () => {
       backToAnalysis: "Back to analysis",
       validBadge: "Valid",
       validSentence: "Passed Flow Motion's structure checks. It has not been tested with mock data yet.",
+      simulatedBadge: "Simulated",
+      simulatedSentence:
+        "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ.",
+      validTestedSentence:
+        "Passed Flow Motion's structure checks and its test on mock data. Some branches were not tested.",
+      validFoundProblemsSentence:
+        "Passed Flow Motion's structure checks. The last test on mock data found problems.",
+      validTestUnfinishedSentence:
+        "Passed Flow Motion's structure checks. The last test on mock data could not finish.",
+      testFoundProblems: "Test found problems",
       generating: "Generating your flow. This usually takes less than two minutes.",
       triggerTag: "Trigger",
       noParameters: "No parameters",

@@ -11,6 +11,15 @@ export const FLOW_COPY = {
   /** Level badge and its sentence (testing.md: Phase 3 produces "Valid" only). */
   validBadge: "Valid",
   validSentence: "Passed Flow Motion's structure checks. It has not been tested with mock data yet.",
+  /** Phase 4 (D-106, D-108): the header level block follows `latestTestRun`. */
+  simulatedBadge: "Simulated",
+  simulatedSentence: "Simulated with mock data in Flow Motion. Behavior with your real credentials and services may differ.",
+  validTestedSentence:
+    "Passed Flow Motion's structure checks and its test on mock data. Some branches were not tested.",
+  validFoundProblemsSentence: "Passed Flow Motion's structure checks. The last test on mock data found problems.",
+  validTestUnfinishedSentence: "Passed Flow Motion's structure checks. The last test on mock data could not finish.",
+  /** Flow list level tag (design.md "Flows page" / "Recent flows"). */
+  testFoundProblems: "Test found problems",
   generating: "Generating your flow. This usually takes less than two minutes.",
 
   // Canvas

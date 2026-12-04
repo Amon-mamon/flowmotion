@@ -1,13 +1,12 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftIcon, CheckIcon, XCircleIcon } from "lucide-react";
+import { ArrowLeftIcon, XCircleIcon } from "lucide-react";
 import Link from "next/link";
 import { notFound, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 
 import { ErrorState } from "@/components/shared/error-state";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/features/api/client";
 import { CategoryBadge } from "@/features/automation/components/category-badge";
@@ -18,12 +17,14 @@ import { ExportPanel } from "@/features/flows/components/export-panel";
 import { FlowCanvas } from "@/features/flows/components/flow-canvas";
 import { FlowExplanationPanel } from "@/features/flows/components/flow-explanation-panel";
 import { FlowTabs, SetupTabProvider, type FlowTab } from "@/features/flows/components/flow-tabs";
+import { LevelBadge } from "@/features/flows/components/level-badge";
 import { NodeInspector } from "@/features/flows/components/node-inspector";
 import { SetupGuide } from "@/features/flows/components/setup-guide";
 import { FLOW_COPY, compatibleText, flowFailedMessage, sizeLine } from "@/features/flows/copy";
 import { useFlow } from "@/features/flows/queries";
 import type { FlowDetail } from "@/features/flows/schemas";
 import { useSetupProgress } from "@/features/flows/setup-progress";
+import { headerLevelSentence } from "@/features/flows/test-run-format";
 import { useFlowCanvasStore } from "@/stores/flow-canvas";
 
 type Props = { flowId: string; pollIntervalMs?: number };
@@ -116,11 +117,8 @@ function FlowHeader({ flow }: { flow: FlowDetail }) {
       {flow.status === "ready" ? (
         <div className="flex flex-col gap-1" data-testid="flow-level">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <Badge variant="outline" data-level="valid" className="rounded-lg border-primary text-primary">
-              <CheckIcon aria-hidden="true" />
-              {FLOW_COPY.validBadge}
-            </Badge>
-            <p className="text-sm">{FLOW_COPY.validSentence}</p>
+            <LevelBadge level={flow.latestTestRun?.level ?? "valid"} />
+            <p className="text-sm">{headerLevelSentence(flow.latestTestRun)}</p>
           </div>
           {compatible !== null ? <p className="text-sm text-muted-foreground">{compatible}</p> : null}
         </div>

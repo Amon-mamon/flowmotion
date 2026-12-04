@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RecentFlows } from "@/features/flows/components/recent-flows";
-import { flowId, flowSummaries } from "@/features/flows/fixtures";
+import { flowId, flowSummaries, testFlowSummaries } from "@/features/flows/fixtures";
 import type { FlowSummary } from "@/features/flows/schemas";
 import { formatDate } from "@/hooks/use-format-date";
 import { fail, mockFetch, ok, renderWithQuery } from "@/features/test-utils/render";
@@ -57,6 +57,32 @@ describe("RecentFlows (design.md Dashboard Recent flows)", () => {
     const ready = within(row(flowSummaries[1]!.id));
     expect(ready.getByText("Notifications and alerts")).toHaveAttribute("data-category", "notifications");
     expect(ready.getByText("Advanced")).toHaveAttribute("data-size", "advanced");
+  });
+
+  it("shows the level tag and the Test found problems tag on ready rows (Phase 4)", async () => {
+    mockFetch([{ match: isFlows, respond: () => ok({ flows: testFlowSummaries }) }]);
+    renderWithQuery(<RecentFlows />);
+    await waitFor(() => expect(screen.getAllByRole("link")).toHaveLength(testFlowSummaries.length));
+
+    const [problems, partial, simulated, noRun, generating] = testFlowSummaries;
+    expect(row(problems!.id).querySelector('[data-level="valid"]')).not.toBeNull();
+    expect(row(problems!.id).querySelector("[data-test-problems]")).not.toBeNull();
+    expect(within(row(problems!.id)).getByText("Valid")).toHaveAttribute("data-level", "valid");
+    expect(within(row(problems!.id)).getByText("Test found problems")).toBeInTheDocument();
+
+    expect(row(partial!.id).querySelector('[data-level="valid"]')).not.toBeNull();
+    expect(row(partial!.id).querySelector("[data-test-problems]")).toBeNull();
+
+    expect(row(simulated!.id).querySelector('[data-level="simulated"]')).not.toBeNull();
+    expect(within(row(simulated!.id)).getByText("Simulated")).toHaveAttribute("data-level", "simulated");
+    expect(row(simulated!.id).querySelector("[data-test-problems]")).toBeNull();
+
+    // A ready flow with no run yet still reads Valid ("otherwise Valid").
+    expect(row(noRun!.id).querySelector('[data-level="valid"]')).not.toBeNull();
+    expect(row(noRun!.id).querySelector("[data-test-problems]")).toBeNull();
+
+    expect(row(generating!.id).querySelector("[data-level]")).toBeNull();
+    expect(row(generating!.id).querySelector("[data-test-problems]")).toBeNull();
   });
 
   it("an empty list shows No flows yet", async () => {
